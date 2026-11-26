@@ -490,7 +490,6 @@ function applyTableFromQuery() {
 watch(() => route.query.table, applyTableFromQuery)
 
 onMounted(() => {
-  roleStore.initFromStorage()
   applyTableFromQuery()
 })
 

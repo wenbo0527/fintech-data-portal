@@ -532,7 +532,7 @@
  *
  * 状态/分级配色统一取 store 与 table-catalog-store 导出的常量。
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import type { FormInstance } from '@arco-design/web-vue'
@@ -1027,10 +1027,6 @@ async function doOperation() {
   }
 }
 
-onMounted(() => {
-  // 恢复演示身份（角色持久化在 localStorage）
-  roleStore.initFromStorage()
-})
 
 // ---------------- 跳转 ----------------
 function goApply() {

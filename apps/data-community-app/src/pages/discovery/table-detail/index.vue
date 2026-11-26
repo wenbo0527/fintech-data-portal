@@ -861,8 +861,8 @@
  *     本页所有派生数据走 computed，写操作（updateMeta/submitForReview/approve/reject/offline/服务增删改）后视图自动更新。
  *  3. 角色控制：复用 dca 全局 pinia 角色 store（`@/stores-dca/role`），
  *     演示角色持久化在 localStorage 键 `data-mid-platform:current-role`（MainLayout 角色切换弹窗写入）。
- *     由于 `initFromStorage()` 只在 RoleSwitcher 组件挂载时调用，而 MainLayout 使用自带弹窗，
- *     故本页 onMounted 主动补一次 initFromStorage()（幂等）以恢复演示角色。
+ *     角色恢复由 role store 自身在创建时完成（D6 修复：store 为 lazy，首次 useRoleStore() 即恢复），
+ *     故本页无需再补 initFromStorage()。
  *     权限口径：数据工程师（data_engineer）= 提交上线申请 / 完善元数据；
  *               数据管理员（data_admin 数据治理者、admin 系统管理员）= 审核通过 / 驳回 / 下线 / 服务配置。
  *  4. URL 直达参数：`:tableName`（decodeURIComponent 后 byName 定位）+ query `tab` / `highlight` / `dim`。
@@ -1412,8 +1412,6 @@ watch(tableName, () => {
 })
 
 onMounted(() => {
-  // 见文件头「设计要点 3」：补一次角色恢复，确保演示角色生效
-  roleStore.initFromStorage()
   applyQueryState()
 })
 

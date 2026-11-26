@@ -364,7 +364,7 @@
  *
  * 页面只做展示与调用，不自造状态机；状态/分级配色一律取 store 与 table-catalog-store 导出的常量。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import PageContainer from '@/components-dca/common/PageContainer.vue'
@@ -626,10 +626,6 @@ function confirmReset() {
   })
 }
 
-onMounted(() => {
-  // 恢复演示身份（角色持久化在 localStorage）
-  roleStore.initFromStorage()
-})
 
 // ---------------- 跳转 ----------------
 function goApply() {

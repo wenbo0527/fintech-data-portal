@@ -476,7 +476,6 @@ async function handleResubmit(a: PermissionApply) {
 }
 
 onMounted(() => {
-  roleStore.initFromStorage()
   viewer.value = roleLabel.value
 })
 

@@ -286,7 +286,7 @@
  *     审批通过后由 ClassifyChangeStore → ClassifyStore.applyApprovedChange() 落地；
  *  4. 审批台复用「表权限审批台」的分级变更 Tab，无权限出口复用表权限申请页。
  */
-import { ref, reactive, computed, onMounted, h } from 'vue'
+import { ref, reactive, computed, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import PageHeader from '@/components-dca/common/PageHeader.vue'
@@ -519,10 +519,6 @@ const resetDemo = () => {
   Message.success('已恢复演示初始数据（分级结果与审批单）')
 }
 
-onMounted(() => {
-  // 角色持久化在 localStorage，MainLayout 的角色弹窗之外的入口也需要主动恢复一次（幂等）
-  roleStore.initFromStorage()
-})
 </script>
 
 <style scoped>

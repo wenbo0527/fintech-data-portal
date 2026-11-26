@@ -175,7 +175,7 @@
  *  3. 编辑保存 = 提交分级变更单（先审后发），页面不再直接改字段对象；
  *  4. 编辑历史改为读响应式 classifyEditHistory（审批落地时由 store 追加）。
  */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import type { TableColumnData } from '@arco-design/web-vue'
@@ -358,10 +358,6 @@ const onEditSubmitted = (payload: { diffs: ClassifyFieldDiff[]; reason: string }
   }
 }
 
-onMounted(() => {
-  // MainLayout 的角色弹窗会写 localStorage，但 URL 直达本页时也需要恢复一次（幂等）
-  roleStore.initFromStorage()
-})
 </script>
 
 <style scoped>

@@ -530,7 +530,7 @@
  * 检查项渲染在本页独立实现（仅复用 store 的 REVIEW_CHECK_DEFS / runChecks / hardChecksPassed），
  * 不与 management/pending/review.vue 产生跨页耦合。
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import type { FormInstance } from '@arco-design/web-vue'
@@ -567,9 +567,6 @@ const roleColor = computed(() => roleStore.currentRoleDef.color)
 /** 下线 / 恢复 / 删除仅管理员角色可操作 */
 const canAdmin = computed(() => ['admin', 'data_admin'].includes(roleStore.currentRole))
 
-onMounted(() => {
-  roleStore.initFromStorage()
-})
 
 // ---------------- 通用：标签 / 异步节奏 ----------------
 

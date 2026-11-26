@@ -32,6 +32,13 @@ export const useRoleStore = defineStore('role', () => {
     }
   }
 
+  // D6 修复：store 创建时立即恢复持久化角色。
+  // 本 store 是 lazy 的 —— 路由守卫里第一次 useRoleStore() 就会执行本 setup，
+  // 因此守卫按 meta.allowedRoles 判定时拿到的已经是持久化角色（不再是默认 data_engineer），
+  // 整页刷新 / 直接打开带 allowedRoles 的子路由 URL 不再误判「无访问权限」。
+  // 注：initFromStorage 是 const 箭头函数（不提升），调用必须位于其定义之后。
+  initFromStorage()
+
   // 监听变化 → 写 localStorage
   watch(currentRole, (val) => {
     try {

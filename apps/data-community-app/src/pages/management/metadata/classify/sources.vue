@@ -104,7 +104,7 @@
  * 2026-11：数据源/统计改为读 ClassifyStore（响应式，审批通过落地后这里同步刷新），
  * 并按当前角色的数据权限档位（classify-permission）裁剪可见表，避免与表列表页口径漂移。
  */
-import { computed, onMounted } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components-dca/common/PageHeader.vue'
 import { useRoleStore } from '@/stores-dca/role'
@@ -156,10 +156,6 @@ const goToTables = (sys: ClassifySystemView) => {
 }
 const goApproval = () => router.push(PERM_APPROVAL_PATH)
 
-onMounted(() => {
-  // 本页是分级模块入口，URL 直达时也要恢复演示身份（幂等）
-  roleStore.initFromStorage()
-})
 </script>
 
 <style scoped>

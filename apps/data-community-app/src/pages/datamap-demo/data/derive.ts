@@ -79,7 +79,7 @@ export const VIEW_LABELS: Record<DemoView, string> = {
 // 视角由既有 domain / layer / tags 派生，属于叠加标签而非互斥分区：
 // 一张表可同时命中多个视角（如 dwd_fraud_alert 既在风控域又是贴源表）
 const TECH_TAGS = /贴源|实时|Kafka|HBase|Doris/
-const RISK_TAGS = /反欺诈|预警|风控/
+const RISK_TAGS = /反欺诈|预警|风控|借据|放款|授信/
 const MARKET_TAGS = /营销|埋点|点击/
 
 export function viewHit (t: DemoTable, view: DemoView): boolean {
@@ -402,5 +402,6 @@ export const IMPLICIT_RULES: ImplicitRule[] = [
   { id: 'IR-1', text: '授信必然有对应协议：授信申请通过后生成授信合同，二者一一对应', entityIds: ['ENT003', 'ENT004'] },
   { id: 'IR-2', text: '支用必有支用单：每次提款生成一张支用单，脱链即数据质量问题', entityIds: ['ENT005', 'ENT006'] },
   { id: 'IR-3', text: '客户必有归属账户：客户与账户一一对应，缺失即客户主数据不全', entityIds: ['ENT001', 'ENT002'] },
-  { id: 'IR-4', text: '还款计划挂在支用单上，不直接挂客户', entityIds: ['ENT006', 'ENT007'] }
+  { id: 'IR-4', text: '还款计划挂在支用单上，不直接挂客户', entityIds: ['ENT006', 'ENT007'] },
+  { id: 'IR-5', text: '一张支用单对应一张借据，借据号唯一且贯穿放款与还款', entityIds: ['ENT006', 'ENT009'] }
 ]

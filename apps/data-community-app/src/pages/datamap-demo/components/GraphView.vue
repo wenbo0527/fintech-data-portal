@@ -10,10 +10,7 @@
         <a-breadcrumb-item v-if="activeEntity">{{ activeEntity.name }}</a-breadcrumb-item>
         <a-breadcrumb-item v-if="activeTable">{{ activeTable.name }}</a-breadcrumb-item>
       </a-breadcrumb>
-      <a-space class="dm-legend" :size="10" wrap>
-        <a-radio-group v-model="view" type="button" size="mini">
-          <a-radio v-for="v in VIEW_OPTIONS" :key="v" :value="v">{{ VIEW_LABELS[v] }}</a-radio>
-        </a-radio-group>
+      <a-space :size="8">
         <a-radio-group v-model="levelModel" type="button" size="mini">
           <a-radio value="stage">环节</a-radio>
           <a-radio value="entity">实体</a-radio>
@@ -25,23 +22,13 @@
       </a-space>
     </div>
 
-    <div class="dm-subhead">
-      <a-space :size="8" wrap>
-        <a-tag :color="level === 'stage' ? 'arcoblue' : 'gray'">
-          {{ level === 'stage' ? '环节视图 · 点击环节下钻' : `实体视图${activeStageName ? ' · ' + activeStageName : ''}` }}
-        </a-tag>
-        <a-tag color="green">推荐表 {{ tierCount.recommended }}</a-tag>
-        <a-tag color="arcoblue">明细兜底 {{ tierCount.fallback }}</a-tag>
-        <a-tag color="gray">技术维护 {{ tierCount.tech }}</a-tag>
-        <a-select
-          v-model="tagSel"
-          multiple
-          size="mini"
-          placeholder="标签筛选"
-          allow-clear
-          :max-tag-count="2"
-          class="dm-filter"
-        >
+    <div class="dm-toolbar">
+      <div class="dm-toolbar-side">
+        <a-radio-group v-model="view" type="button" size="mini">
+          <a-radio v-for="v in VIEW_OPTIONS" :key="v" :value="v">{{ VIEW_LABELS[v] }}</a-radio>
+        </a-radio-group>
+        <span class="dm-sep" />
+        <a-select v-model="tagSel" multiple size="mini" placeholder="标签" allow-clear :max-tag-count="1" class="dm-filter" :style="{ width: '148px' }">
           <a-option v-for="t in tagOptions" :key="t.tag" :value="t.tag">{{ t.tag }}（{{ t.count }}）</a-option>
         </a-select>
         <a-tooltip :content="prodOptions.length ? PRODUCT_NOTE : '产品标签未接入：在 supplement.ts 的 PRODUCT_MAPPING 填「表→产品」，或给表打「产品:字节」标签后自动出现'">
@@ -49,39 +36,38 @@
             v-model="prodSel"
             multiple
             size="mini"
-            :placeholder="prodOptions.length ? '产品筛选' : '产品（待接入）'"
+            :placeholder="prodOptions.length ? '产品' : '产品（待接入）'"
             :disabled="!prodOptions.length"
             allow-clear
             :max-tag-count="1"
             class="dm-filter dm-filter--product"
+            :style="{ width: '124px' }"
           >
             <a-option v-for="p in prodOptions" :key="p" :value="p">{{ p }}</a-option>
           </a-select>
         </a-tooltip>
-        <a-select
-          v-model="layerSel"
-          multiple
-          size="mini"
-          placeholder="分层筛选"
-          allow-clear
-          :max-tag-count="1"
-          class="dm-filter dm-filter--layer"
-        >
+        <a-select v-model="layerSel" multiple size="mini" placeholder="分层" allow-clear :max-tag-count="1" class="dm-filter dm-filter--layer" :style="{ width: '124px' }">
           <a-option v-for="l in layerOptions" :key="l" :value="l">{{ l }}</a-option>
         </a-select>
-        <a-select v-model="sortBy" size="mini" class="dm-filter dm-filter--sort">
+        <a-select v-model="sortBy" size="mini" class="dm-filter dm-filter--sort" :style="{ width: '150px' }">
           <a-option value="tier">排序：推荐优先</a-option>
           <a-option value="heat">排序：热度</a-option>
           <a-option value="updated">排序：更新时间</a-option>
         </a-select>
-        <a-button v-if="filterActive" size="mini" type="text" @click="clearFilter">清除筛选</a-button>
-        <span v-if="filterActive" class="dm-muted">
-          筛后命中 {{ filteredCount }} / {{ tables.length }} 张（叠加高亮，不隐藏节点）
+        <a-button v-if="filterActive" size="mini" type="text" @click="clearFilter">清除</a-button>
+      </div>
+      <div class="dm-toolbar-side dm-toolbar-side--end">
+        <a-tag :color="level === 'stage' ? 'arcoblue' : 'gray'">
+          {{ level === 'stage' ? '环节视图' : `实体视图${activeStageName ? ' · ' + activeStageName : ''}` }}
+        </a-tag>
+        <span class="dm-tier">
+          <b class="dm-dot dm-dot--g" />推荐 {{ tierCount.recommended }}
+          <b class="dm-dot dm-dot--b" />兜底 {{ tierCount.fallback }}
+          <b class="dm-dot dm-dot--k" />技术 {{ tierCount.tech }}
         </span>
-        <span v-else-if="view !== 'all'" class="dm-muted">
-          视角「{{ VIEW_LABELS[view] }}」命中 {{ viewHitCount }} 张 / 共 {{ tables.length }} 张（叠加高亮，不隐藏节点）
-        </span>
-      </a-space>
+        <span v-if="filterActive" class="dm-muted">命中 {{ filteredCount }} / {{ tables.length }}</span>
+        <span v-else-if="view !== 'all'" class="dm-muted">视角「{{ VIEW_LABELS[view] }}」命中 {{ viewHitCount }} / {{ tables.length }}</span>
+      </div>
     </div>
 
     <div class="dm-canvas" :class="{ 'dm-canvas--drawer': drawerVisible }">
@@ -106,9 +92,15 @@
       :mask="false"
       :esc-to-close="false"
       popup-container=".dm-graphview"
-      :title="drawerTitle"
       unmount-on-close
     >
+      <template #title>
+        <a-space :size="8">
+          <span>{{ drawerTitle }}</span>
+          <a-tag v-if="activeTable" size="small" :color="TIER_COLORS[activeTable.tier]">{{ TIER_LABELS[activeTable.tier] }}</a-tag>
+          <a-tag v-else-if="activeEntity" size="small" color="arcoblue">{{ activeEntity.alias || '实体' }}</a-tag>
+        </a-space>
+      </template>
       <template v-if="activeTable">
         <a-button size="small" type="text" @click="activeTable = null">
           <template #icon><icon-left /></template>
@@ -212,8 +204,7 @@
             :description="t.recommendReason"
             :meta-lines="[
               `${t.cnName} · ${t.layer} · ${t.freq} · ${t.fieldCount} 字段 · 热度 ${t.heat}`,
-              `维护人 ${t.owner} · 上次复核 ${t.lastVerifiedAt || '—'}`,
-              `命中视角：${matchedViews(t).join(' / ') || '无'} · ${tagLine(t)}`
+              `维护人 ${t.owner} · 复核 ${t.lastVerifiedAt || '—'} · ${tagLine(t)}`
             ]"
             @click="activeTable = t"
           >
@@ -525,24 +516,43 @@ watch([level, activeStageId, view, tagSel, prodSel, layerSel], () => nextTick(()
   cursor: pointer;
   color: var(--dca-brand-primary, #165dff);
 }
-.dm-subhead {
-  padding: 0 12px 8px;
-  font-size: 12px;
+.dm-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 12px 10px;
 }
+.dm-toolbar-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dm-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--dca-border-light, #e5e6eb);
+}
+.dm-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dca-text-secondary, #4e5969);
+}
+.dm-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dm-dot--g { background: #00b42a; }
+.dm-dot--b { background: #165dff; }
+.dm-dot--k { background: #86909c; }
 .dm-view-chip {
   cursor: pointer;
-}
-.dm-filter {
-  width: 190px;
-}
-.dm-filter--product {
-  width: 160px;
-}
-.dm-filter--layer {
-  width: 150px;
-}
-.dm-filter--sort {
-  width: 152px;
 }
 .dm-code {
   background: rgba(0, 0, 0, 0.04);
@@ -556,13 +566,13 @@ watch([level, activeStageId, view, tagSel, prodSel, layerSel], () => nextTick(()
 }
 .dm-canvas {
   position: relative;
-  height: 620px;
+  height: clamp(500px, calc(100vh - 300px), 720px);
 }
 .dm-canvas--drawer {
   padding-right: 452px;
 }
 .dm-graphview--drawer .dm-head,
-.dm-graphview--drawer .dm-subhead {
+.dm-graphview--drawer .dm-toolbar {
   padding-right: 452px;
 }
 .dm-graph-host {

@@ -44,9 +44,9 @@ const EDGE_COLORS: Record<string, string> = {
 }
 
 const NODE_STYLE: Record<GraphNode['kind'], { w: number, h: number, fill: string, stroke: string }> = {
-  stage: { w: 214, h: 68, fill: '#f7f8fa', stroke: '#4e5969' },
-  entity: { w: 190, h: 64, fill: '#f2f7ff', stroke: '#165dff' },
-  event: { w: 190, h: 64, fill: '#fff7e8', stroke: '#ff7d00' }
+  stage: { w: 232, h: 76, fill: '#f7f8fa', stroke: '#4e5969' },
+  entity: { w: 196, h: 68, fill: '#f2f7ff', stroke: '#165dff' },
+  event: { w: 196, h: 68, fill: '#fff7e8', stroke: '#ff7d00' }
 }
 
 function buildData () {
@@ -62,7 +62,7 @@ function buildData () {
         label: {
           text: `${n.title}\n${n.sub}`,
           fill: '#1d2129',
-          fontSize: n.kind === 'stage' ? 14 : 13,
+          fontSize: n.kind === 'stage' ? 15 : 13,
           fontWeight: n.kind === 'stage' ? 600 : 500,
           lineHeight: 18
         }
@@ -90,7 +90,7 @@ function buildData () {
 function layout () {
   const data = buildData()
   const g = new dagre.graphlib.Graph()
-  g.setGraph({ rankdir: props.rankdir ?? 'TB', nodesep: 32, ranksep: 76 })
+  g.setGraph({ rankdir: props.rankdir ?? 'TB', nodesep: 36, ranksep: 84 })
   g.setDefaultEdgeLabel(() => ({}))
   data.nodes.forEach(n => g.setNode(n.id, { width: n.width, height: n.height }))
   data.edges.forEach(e => g.setEdge(e.source, e.target))

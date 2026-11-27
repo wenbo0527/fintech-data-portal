@@ -81,9 +81,9 @@
     </div>
 
     <a-card title="结构事实（来自同一份权威目录，非估算）">
-      <a-row :gutter="16">
-        <a-col v-for="s in structural" :key="s.label" :span="4">
-          <a-statistic :title="s.label" :value="s.value" :value-style="{ fontSize: '22px', fontWeight: 600 }" />
+      <a-row :gutter="[16, 12]">
+        <a-col v-for="s in structural" :key="s.label" :span="8">
+          <a-statistic :title="s.label" :value="s.value" :value-style="{ fontSize: '24px', fontWeight: 600 }" />
         </a-col>
       </a-row>
     </a-card>

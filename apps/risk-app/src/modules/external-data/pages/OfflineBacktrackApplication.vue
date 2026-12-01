@@ -965,6 +965,11 @@ const submitApplication = async () => {
     serviceType: '外数离线回溯申请',
     description: form.description,
     relatedProduct: form.externalData,
+    // 离线回溯可多选，接口号是目录侧稳定锚点；展示名仍保留给列表回显
+    relatedProductIds: form.externalData.map((n) => {
+      const p = externalDataOptions.find((e) => e.name === n)
+      return p?.interfaceId || n
+    }),
     applyData: {
       agency: { id: form.agencyId, name: selectedAgency.value?.agencyName, code: selectedAgency.value?.agencyCode, licenseNo: selectedAgency.value?.licenseNo },
       /** 多样本：一个申请可带多个样本，逐个记录来源与规模 */

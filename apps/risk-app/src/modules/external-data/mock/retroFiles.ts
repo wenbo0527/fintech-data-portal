@@ -79,7 +79,7 @@ export function formatFileSize(bytes: number): string {
 /**
  * 从回溯文件名解析回溯日期（review date）
  * 数据来源说明：各机构回溯文件名内嵌回溯日期，命名口径见本文件头部说明：
- *   1. 8 位日期：BH_RETRO_20260922_01.csv / QT_resp_20260930.csv / PBC_BASE_20260930.csv
+ *   1. 8 位日期：BH_RETRO_20260922_01.csv / QT_resp_20260930.csv
  *      / SHGJ_CREDIT_20260929.csv，均为 yyyyMMdd；
  *   2. 4 位月日：PD_BACK_0929_2.csv，仅含 MMdd，年份按当年补齐；
  *   3. 其余文件名解析不到日期时返回空串，由调用方兜底。
@@ -210,21 +210,6 @@ export const retroFileCatalog: Record<string, RetroFile[]> = {
       header: ['id_md5', 'phone_md5', 'credit_score', 'risk_band', 'limit_amt_total', 'review_data', 'q_id'],
     },
   ],
-  PBC: [
-    {
-      id: 'f-pbc-1',
-      agencyCode: 'PBC',
-      name: 'PBC_BASE_20260930.csv',
-      size: 220200960,
-      rows: 210000,
-      updateTime: '2026-09-30 15:20:18',
-      encrypted: false,
-      encoding: 'UTF-8',
-      delimiter: '制表符',
-      fieldCount: 8,
-      header: ['id_md5', 'phone_md5', 'credit_query_cnt_6m', 'card_cnt', 'account_open_months', 'risk_level_code', 'review_data', 'q_id'],
-    },
-  ],
   SHGJ: [
     {
       id: 'f-shgj-1',
@@ -310,22 +295,6 @@ export const archiveContentCatalog: Record<string, RetroTreeNode[]> = {
       delimiter: '逗号',
       fieldCount: 7,
       header: ['id_md5', 'phone_md5', 'credit_score', 'risk_band', 'limit_amt_total', 'review_data', 'q_id'],
-    },
-  ],
-  'PBC/2026-10/PBC_BASE_20260930.zip': [
-    {
-      key: 'PBC/2026-10/PBC_BASE_20260930.zip!/PBC_BASE_20260930.csv',
-      name: 'PBC_BASE_20260930.csv',
-      nodeType: 'csv',
-      path: '2026-10/PBC_BASE_20260930.zip!/PBC_BASE_20260930.csv',
-      size: 220200960,
-      rows: 210000,
-      updateTime: '2026-09-30 15:22:20',
-      encrypted: false,
-      encoding: 'UTF-8',
-      delimiter: '制表符',
-      fieldCount: 8,
-      header: ['id_md5', 'phone_md5', 'credit_query_cnt_6m', 'card_cnt', 'account_open_months', 'risk_level_code', 'review_data', 'q_id'],
     },
   ],
   'SHGJ/2026-10/SHGJ_CREDIT_20260929.zip': [
@@ -576,55 +545,6 @@ export const retroTreeCatalog: Record<string, RetroTreeNode[]> = {
           delimiter: '逗号',
           fieldCount: 7,
           header: ['id_md5', 'phone_md5', 'credit_score', 'risk_band', 'limit_amt_total', 'review_data', 'q_id'],
-        },
-      ],
-    },
-  ],
-  PBC: [
-    {
-      key: 'PBC/2026-10',
-      name: '2026-10',
-      nodeType: 'folder',
-      path: '2026-10/',
-      size: 660602880,
-      children: [
-        {
-          key: 'PBC/2026-10/PBC_BASE_20260930.csv',
-          name: 'PBC_BASE_20260930.csv',
-          nodeType: 'csv',
-          path: '2026-10/PBC_BASE_20260930.csv',
-          size: 220200960,
-          rows: 210000,
-          updateTime: '2026-09-30 15:20:18',
-          encrypted: false,
-          encoding: 'UTF-8',
-          delimiter: '制表符',
-          fieldCount: 8,
-          header: ['id_md5', 'phone_md5', 'credit_query_cnt_6m', 'card_cnt', 'account_open_months', 'risk_level_code', 'review_data', 'q_id'],
-        },
-        {
-          key: 'PBC/2026-10/PBC_BASE_20261020.csv',
-          name: 'PBC_BASE_20261020.csv',
-          nodeType: 'csv',
-          path: '2026-10/PBC_BASE_20261020.csv',
-          size: 220200960,
-          rows: 210000,
-          updateTime: '2026-10-21 09:30:18',
-          encrypted: false,
-          encoding: 'UTF-8',
-          delimiter: '制表符',
-          fieldCount: 8,
-          header: ['id_md5', 'phone_md5', 'credit_query_cnt_6m', 'card_cnt', 'account_open_months', 'risk_level_code', 'review_data', 'q_id'],
-        },
-        {
-          key: 'PBC/2026-10/PBC_BASE_20260930.zip',
-          name: 'PBC_BASE_20260930.zip',
-          nodeType: 'archive',
-          path: '2026-10/PBC_BASE_20260930.zip',
-          size: 220200960,
-          rows: 0,
-          updateTime: '2026-09-30 15:22:36',
-          encrypted: false,
         },
       ],
     },

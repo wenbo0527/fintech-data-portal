@@ -41,6 +41,8 @@ export interface InterfaceFieldMappingRow {
   apiField: string
   /** 标准落库字段名（底表列名）；空表示待匹配，NON_STD_FIELD 表示非标准化透传 */
   stdField: string
+  /** 是否为变量字段：标记后该标准列可作为特征变量供下游取数 */
+  isVariable?: boolean
 }
 
 /** 分产品映射集合 */
@@ -145,18 +147,23 @@ export const MAPPING_CSV_HEADER = [
   '产品编码(product_code)',
   '接口字段名(api_field)',
   '标准落库字段(std_field)',
+  '是否变量(is_variable，是/否)',
 ]
 
 /** 表头列识别规则，按特异性排序，先命中的规则先占列 */
-type MappingColumnKey = 'productCode' | 'apiFieldComment' | 'apiField' | 'stdField'
+type MappingColumnKey = 'productCode' | 'apiFieldComment' | 'apiField' | 'stdField' | 'isVariable'
 
 const COLUMN_RULES: Array<{ key: MappingColumnKey; re: RegExp }> = [
   { key: 'productCode', re: /product_?code|产品编码/i },
   // 接口字段说明已从映射中移除，但仍识别该列：旧模板里它排在字段名之前时会被 apiField 规则误认
   { key: 'apiFieldComment', re: /api_?field_?(comment|desc)|接口字段说明|字段说明|字段注释/i },
+  { key: 'isVariable', re: /is_?variable|是否变量|变量字段/i },
   { key: 'stdField', re: /std_?field|标准字段|标准落库字段|落库字段/i },
   { key: 'apiField', re: /api_?field|接口字段|出参字段|字段名/i },
 ]
+
+/** 是否变量列取值归一：是/1/true/y 视为变量，其余为非变量 */
+const parseIsVariable = (v: string): boolean => /^(是|1|true|y|yes)$/i.test(String(v || '').trim())
 
 /** 按分隔符切分一行 CSV，支持双引号包裹与转义引号 */
 function splitCsvLine(line: string): string[] {
@@ -262,7 +269,11 @@ export function parseMappingCsv(text: string, productCode = ''): MappingParseRes
       continue
     }
     // apiFieldComment 列仅用于占列（见 COLUMN_RULES），值本身不再进入映射
-    rows.push({ apiField, stdField: resolveRowStd(apiField, cellOf(cells, colIndex, 'stdField'), ctx) })
+    rows.push({
+      apiField,
+      stdField: resolveRowStd(apiField, cellOf(cells, colIndex, 'stdField'), ctx),
+      isVariable: parseIsVariable(cellOf(cells, colIndex, 'isVariable')),
+    })
   }
   if (rows.length === 0) {
     return { ...empty, error: '未解析到本产品的有效映射行', skippedOtherProduct, ignoredRows }
@@ -277,12 +288,12 @@ export function parseMappingCsv(text: string, productCode = ''): MappingParseRes
 export function buildTemplateCsv(productCode: string): string {
   const fieldNames = apiFieldsOf(productCode)
   const body = fieldNames.length
-    ? fieldNames.map((name) => [productCode, name, ''].join(','))
+    ? fieldNames.map((name) => [productCode, name, '', '否'].join(','))
     : [
-        [productCode, 'id_no', 'cert_no'].join(','),
-        [productCode, 'mobile', ''].join(','),
-        [productCode, 'query_date', 'create_time'].join(','),
-        [productCode, 'ext_score_v3', ''].join(','),
+        [productCode, 'id_no', 'cert_no', '是'].join(','),
+        [productCode, 'mobile', '', '是'].join(','),
+        [productCode, 'query_date', 'create_time', '否'].join(','),
+        [productCode, 'ext_score_v3', '', '否'].join(','),
       ]
   return ['\uFEFF' + MAPPING_CSV_HEADER.join(','), ...body].join('\n')
 }

@@ -239,6 +239,19 @@
             </div>
           </a-card>
 
+          <!-- 外数链路：把 sourceRefs 从哑字段变成可点击的回查入口 -->
+          <a-card v-if="hasAnyExternalRef" title="外数链路" class="detail-card">
+            <a-alert type="info" :show-icon="false" style="margin-bottom: 12px">
+              该特征带有外数跨域锚点，可直接回查档案、接口来源、评估报告与生命周期。
+            </a-alert>
+            <a-space wrap>
+              <a-button v-if="hasExternalArchive" type="primary" @click="openRiskExternalArchive">查看外数档案</a-button>
+              <a-button v-if="hasExternalService" @click="openExternalServiceSource">查看接口来源</a-button>
+              <a-button v-if="hasExternalEvaluation" @click="handleOpenExternalEvaluation">查看外数评估报告</a-button>
+              <a-button v-if="hasExternalLifecycle" @click="openRiskExternalLifecycle">查看生命周期</a-button>
+            </a-space>
+          </a-card>
+
           <!-- 字段级映射关系（多来源表之间的字段对应关系） -->
           <a-card v-if="fieldMappings.length > 0" title="字段映射关系" class="detail-card">
             <a-alert type="info" :show-icon="false" style="margin-bottom: 12px">
@@ -769,6 +782,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { Message, Modal } from '@arco-design/web-vue'
 import { useVariableStore } from '@/modules/variable-hub/store/variable'
 import { buildRiskAppUrl } from '@/utils/appLinks'
+import { createEvaluationReport } from '@/modules/external-data/api/evaluation'
 import { LineageGraph } from '@app/lineage-graph'
 import { IconArrowLeft, IconEdit, IconCopy, IconDriveFile, IconExperiment } from '@arco-design/web-vue/es/icon'
 import { PROFILE_FIELD_SCHEMAS, LIFECYCLE_SUPPLEMENT_GUIDE } from '@/modules/variable-hub/mock/variable-management/profile-schemas'
@@ -1464,12 +1478,27 @@ const externalRefs = computed(() => (variableData.value.sourceRefs || {}))
 const hasExternalArchive = computed(() => !!externalRefs.value.externalArchiveId)
 const hasExternalEvaluation = computed(() => !!externalRefs.value.externalEvaluationId)
 const hasExternalLifecycle = computed(() => !!externalRefs.value.externalLifecycleId)
-const hasAnyExternalRef = computed(() => hasExternalArchive.value || hasExternalEvaluation.value || hasExternalLifecycle.value)
+/** externalServiceId 当前存接口号，作为接口来源锚点消费 */
+const hasExternalService = computed(() => !!externalRefs.value.externalServiceId)
+const hasAnyExternalRef = computed(() => hasExternalArchive.value || hasExternalEvaluation.value || hasExternalLifecycle.value || hasExternalService.value)
 
 const openRiskExternalArchive = () => {
   const id = externalRefs.value.externalArchiveId
   if (!id) return
   window.open(buildRiskAppUrl(`/risk/variable-hub/external-data/archive/${id}`), '_blank')
+}
+
+/** 接口号是从档案继承来的，回档案详情查看接口定义最可靠；无档案时回列表按接口号检索 */
+const openExternalServiceSource = () => {
+  const archiveId = externalRefs.value.externalArchiveId
+  const interfaceNo = externalRefs.value.externalServiceId
+  if (archiveId) {
+    window.open(buildRiskAppUrl(`/risk/variable-hub/external-data/archive/${archiveId}`), '_blank')
+    return
+  }
+  if (interfaceNo) {
+    router.push({ path: '/variable-hub/external-data/archive', query: { keyword: String(interfaceNo) } })
+  }
 }
 
 const openRiskExternalEvaluation = () => {
@@ -1494,18 +1523,32 @@ const handleUnlinkExternalEvaluation = () => {
   Message.success('已解除与外数评估中心的关联')
 }
 
-const handleLinkExternalEvaluation = () => {
-  if (!variableStore.currentVariable) return Promise.resolve('')
-  const refs = variableStore.currentVariable.sourceRefs || (variableStore.currentVariable.sourceRefs = {})
-  // mock：生成评估单号并回填
-  const newId = `EXT-EVAL-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(Math.random() * 900 + 100)}`
-  refs.externalEvaluationId = newId
-  syncVariableFromStore()
-  // 模拟异步跳转外数评估中心
-  setTimeout(() => {
+const handleLinkExternalEvaluation = async () => {
+  const variable = variableStore.currentVariable
+  if (!variable) return ''
+  try {
+    // 真正在外数报告库落一条，再回填报告 id；不再生成报告库里不存在的假单号
+    const created = await createEvaluationReport({
+      title: `外数评估报告 - ${variable.featureCnName || variable.name || variableId.value}`,
+      type: 'comprehensive',
+      status: 'in_progress',
+      score: variable.quality ?? null,
+      productName: variable.featureCnName || variable.name || variableId.value,
+      supplier: variable.dataSourceName || '外部数据服务',
+      creator: variable.creator || '当前用户',
+      analysisType: '外数特征关联评估'
+    })
+    const newId = String(created?.id || '')
+    if (!newId) throw new Error('未获取到评估报告编号')
+    const refs = variable.sourceRefs || (variable.sourceRefs = {})
+    refs.externalEvaluationId = newId
+    syncVariableFromStore()
     window.open(buildRiskAppUrl(`/risk/variable-hub/external-data/evaluation/${newId}`), '_blank')
-  }, 100)
-  return Promise.resolve(newId)
+    return newId
+  } catch (e) {
+    Message.error(e?.message || '关联外数评估中心失败')
+    return ''
+  }
 }
 
 const openRiskExternalLifecycle = () => {

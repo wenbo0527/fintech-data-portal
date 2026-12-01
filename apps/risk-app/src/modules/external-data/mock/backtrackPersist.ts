@@ -498,23 +498,6 @@ const RESUME_BASE_QT: TaskResumeContext = {
   resumeStep: 2,
 }
 
-const RESUME_BASE_PBC: TaskResumeContext = {
-  agencyId: 'AG-004',
-  agencyCode: 'PBC',
-  agencyName: '中国人民银行征信中心',
-  fileName: 'PBC_BASE_20261020.csv',
-  fileFingerprint: 'PBC_BASE_20261020.csv@220200960',
-  backid: 'BACK20261021003',
-  product: '人行征信-公共基础信息回溯',
-  interfaceId: 'PBC1001',
-  hiveTables: ['dw_ods.ods_ext_pbcc_retro_std'],
-  partitionValue: '2026-10-20',
-  reviewDate: '2026-10-20',
-  consistencyTargetTable: 'dw_ods.ods_ext_retro_online_std',
-  outboundTaskIds: ['OUT20260922'],
-  resumeStep: 2,
-}
-
 const RESUME_BASE_SHGJ: TaskResumeContext = {
   agencyId: 'AG-005',
   agencyCode: 'SHGJ',
@@ -652,13 +635,6 @@ export const asyncTasksMock: AsyncTask[] = [
       { time: '2026-10-21 09:00:18', stage: '取数比对', message: '正在比对入库行数与源文件行数…' },
     ],
     resumeContext: { ...RESUME_BASE_SHGJ, resumeStep: 3 },
-  },
-  {
-    taskId: 'TASK20261021010', taskType: '解析落库', backid: 'BACK20261021003', agencyName: '中国人民银行征信中心', fileName: 'PBC_BASE_20261020.csv',
-    createTime: '2026-10-21 09:40:00', status: '排队中', finishTime: '', operator: '刘敏（风控数据组）',
-    fileFingerprint: 'PBC_BASE_20261020.csv@220200960', writeOperation: true, stuckThresholdMinutes: 120,
-    logs: [{ time: '2026-10-21 09:40:00', stage: '任务创建', message: '解析落库任务已提交，进入排队中' }],
-    resumeContext: { ...RESUME_BASE_PBC, resumeStep: 2 },
   },
 ]
 

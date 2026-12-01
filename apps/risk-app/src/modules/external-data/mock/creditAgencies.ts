@@ -117,23 +117,6 @@ export const creditAgenciesMock: CreditAgency[] = [
     updatedBy: 'admin',
   },
   {
-    id: 'AG-004',
-    agencyCode: 'PBC',
-    agencyName: '中国人民银行征信中心',
-    licenseNo: '央行征信中心（国家级）',
-    status: '启用',
-    pathStrategy: 'fixed',
-    pathStrategyDesc: '返回文件固定保存在 download 目录，历史文件不会自动清理',
-    sftp: { host: '10.21.8.61', port: 22, username: 'pbcc_sftp', password: '****', downloadDirectory: '/sftp/external_retro/pbcc/download/', uploadDirectory: '/sftp/external_retro/pbcc/upload/' },
-    contactPerson: '刘敏',
-    contactPhone: '010-62345678',
-    remark: '公共基础征信信息来源',
-    createdAt: now,
-    updatedAt: now,
-    createdBy: 'admin',
-    updatedBy: 'admin',
-  },
-  {
     id: 'AG-005',
     /**
      * 上海数据集团金融科技有限公司（上数金科）在 R09 口径下就是「合作机构」本体，

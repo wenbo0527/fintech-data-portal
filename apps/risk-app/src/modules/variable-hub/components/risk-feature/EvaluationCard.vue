@@ -293,8 +293,12 @@ async function linkExternalEvaluation() {
     cancelText: '取消',
     onOk: async () => {
       try {
-        const id = await (props.onLinkExternalEvaluation?.() || Promise.resolve(`EXT-EVAL-${Date.now()}`))
-        Message.success(`已生成评估单号：${id}，关联建立完成`)
+        const id = await props.onLinkExternalEvaluation?.()
+        if (id) {
+          Message.success(`已生成评估单号：${id}，关联建立完成`)
+        } else {
+          Message.warning('未生成评估单号，请重试')
+        }
       } catch (e: any) {
         Message.error(e?.message || '关联失败')
       }

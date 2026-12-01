@@ -6,16 +6,30 @@
  * - 种子任务演示:写入已有表 / 新建表 两种模式,成功 / 失败 两种状态
  */
 import { ALLOWED_DATABASES, SYNC_TABLES } from './sync-tasks'
+import {
+  DORIS_ETL_SERVICE_ACCOUNT,
+  STREAM_LOAD_FE_PORT,
+  buildBatchLabel,
+  buildStreamLoadRequest,
+  feHostOf,
+  mapResponseStatusToRun,
+  splitRowsIntoBatches,
+  synthesizeBatchResponse,
+  type StreamLoadOutcome
+} from './stream-load'
 import type { DataSource } from './sync-tasks-types'
 import type {
   DelimiterPreset,
   ImportColumn,
+  ImportLoadMode,
   ImportPreview,
   ImportRecord,
   ImportRun,
   ImportRunStatus,
   ImportTask,
-  ImportTaskStatus
+  ImportTaskStatus,
+  StreamLoadBatch,
+  StreamLoadConfig
 } from './import-tasks-types'
 
 /* ------------------------------------------------------------------ */
@@ -234,6 +248,82 @@ function cols(spec: [name: string, type: string, sample: string][]): ImportColum
 /* ⑤ 种子任务 + 运行记录                                                */
 /* ------------------------------------------------------------------ */
 
+/** 种子用:构造一份 StreamLoad 配置(执行账号固定为平台 ETL 服务账号) */
+function streamLoadCfg(opts: {
+  taskId: string
+  columnSeparator: string
+  columnsHeader: string
+  rowsTotal: number
+  batches: number
+  maxFilterRatio?: number
+  strictMode?: boolean
+  labelExactlyOnce?: boolean
+  partitions?: string
+}): StreamLoadConfig {
+  return {
+    feHost: feHostOf('internal'),
+    feHttpPort: STREAM_LOAD_FE_PORT,
+    account: DORIS_ETL_SERVICE_ACCOUNT.name,
+    accountKind: 'etl',
+    format: 'csv',
+    columnSeparator: opts.columnSeparator,
+    columnsHeader: opts.columnsHeader,
+    labelPrefix: 'imp',
+    label: buildBatchLabel({ prefix: 'imp', taskId: opts.taskId, runSeq: 1, batchIndex: 1 }),
+    rowsTotal: opts.rowsTotal,
+    labelExactlyOnce: opts.labelExactlyOnce ?? true,
+    strictMode: opts.strictMode ?? false,
+    maxFilterRatio: opts.maxFilterRatio ?? 0.01,
+    timeoutSec: 600,
+    partitions: opts.partitions,
+    batches: opts.batches
+  }
+}
+
+/** 种子用:生成一批 StreamLoad 批次结果(确定性,与运行摘要同源) */
+function seedBatches(opts: {
+  cfg: StreamLoadConfig
+  database: string
+  taskId: string
+  runSeq: number
+  startedAt: string
+  finishedAt: string
+  /** 末批结局;缺省全部成功 */
+  lastOutcome?: StreamLoadOutcome
+  /** 全部批次统一结局(用于幂等拦截演示) */
+  allOutcome?: StreamLoadOutcome
+}): StreamLoadBatch[] {
+  const { cfg } = opts
+  const rows = splitRowsIntoBatches(cfg.rowsTotal, cfg.batches)
+  const base = buildBatchLabel({
+    prefix: cfg.labelPrefix,
+    taskId: opts.taskId,
+    runSeq: opts.runSeq,
+    retrySeq: opts.runSeq > 1 ? opts.runSeq - 1 : undefined
+  })
+  return rows.map((r, i) => {
+    const label = `${base}-${i + 1}`
+    const outcome: StreamLoadOutcome =
+      opts.allOutcome ?? (opts.lastOutcome && i === rows.length - 1 ? opts.lastOutcome : 'success')
+    return {
+      index: i + 1,
+      label,
+      rowsRead: r,
+      response: synthesizeBatchResponse({
+        config: cfg,
+        database: opts.database,
+        label,
+        rowsRead: r,
+        loadBytes: Math.round(r * 64),
+        outcome,
+        costMs: 2_400
+      }),
+      startedAt: opts.startedAt,
+      finishedAt: opts.finishedAt
+    }
+  })
+}
+
 type SeedSpec = {
   id: string
   name: string
@@ -243,16 +333,47 @@ type SeedSpec = {
   > & { creator: string; taskStatus?: ImportTaskStatus; draft?: boolean; createdAt: string }
   runs: {
     status: ImportRunStatus
-    rowsRead: number
-    rowsWritten: number
+    /** 有 batches 时由批次响应汇总派生,无需手写 */
+    rowsRead?: number
+    rowsWritten?: number
     rowsRejected?: number
-    costMs: number
+    costMs?: number
     startedAt: string
     finishedAt: string
     errorMessage?: string
     note?: string
+    /** StreamLoad 分批结果 */
+    batches?: StreamLoadBatch[]
   }[]
 }
+
+const SL_CFG_001 = streamLoadCfg({
+  taskId: 'IMPOT20261102-001',
+  columnSeparator: ',',
+  columnsHeader: '`col_01`,`col_02`,`col_03`,`col_04`,`col_05`,`col_06`',
+  rowsTotal: 128_540,
+  batches: 1
+})
+
+const SL_CFG_003 = streamLoadCfg({
+  taskId: 'IMPOT20261104-003',
+  columnSeparator: '|',
+  columnsHeader: '`col_1`,`col_2`,`col_3`,`col_4`,`col_5`,`col_6`',
+  rowsTotal: 512_880,
+  batches: 3,
+  maxFilterRatio: 0.005,
+  strictMode: false
+})
+
+const SL_CFG_004 = streamLoadCfg({
+  taskId: 'IMPOT20261105-004',
+  columnSeparator: ',',
+  columnsHeader: '`col_01`,`col_02`,`col_03`,`col_04`',
+  rowsTotal: 86_400,
+  batches: 1,
+  maxFilterRatio: 0.02,
+  labelExactlyOnce: false
+})
 
 const SEED_SPECS: SeedSpec[] = [
   {
@@ -280,18 +401,23 @@ const SEED_SPECS: SeedSpec[] = [
       ]),
       writeMode: 'append',
       skipErrorRows: true,
+      streamLoad: SL_CFG_001,
       creator: '王运营',
       createdAt: nowOffsetDays(6, 9, 12)
     },
     runs: [
       {
         status: 'success',
-        rowsRead: 128_540,
-        rowsWritten: 128_536,
-        rowsRejected: 4,
-        costMs: 42_300,
         startedAt: nowOffsetDays(6, 9, 15),
-        finishedAt: nowOffsetDays(6, 9, 16)
+        finishedAt: nowOffsetDays(6, 9, 16),
+        batches: seedBatches({
+          cfg: SL_CFG_001,
+          database: 'ADM',
+          taskId: 'IMPOT20261102-001',
+          runSeq: 1,
+          startedAt: nowOffsetDays(6, 9, 15),
+          finishedAt: nowOffsetDays(6, 9, 16)
+        })
       }
     ]
   },
@@ -358,21 +484,84 @@ const SEED_SPECS: SeedSpec[] = [
       ]),
       writeMode: 'append',
       skipErrorRows: true,
+      streamLoad: SL_CFG_003,
       creator: '张分析',
       createdAt: nowOffsetDays(1, 8, 30)
     },
     runs: [
       {
         status: 'failed',
-        rowsRead: 512_880,
-        rowsWritten: 0,
-        rowsRejected: 512_880,
-        costMs: 9_600,
         startedAt: nowOffsetDays(1, 8, 32),
         finishedAt: nowOffsetDays(1, 8, 33),
-        errorMessage:
-          '类型不匹配:第 3 列「string」无法写入目标列 risk_score_d.col_03(int)。请核对分隔符与字段类型后重跑。',
-        note: '供应商交易流水导入'
+        note: '供应商交易流水导入',
+        batches: seedBatches({
+          cfg: SL_CFG_003,
+          database: 'risk',
+          taskId: 'IMPOT20261104-003',
+          runSeq: 1,
+          startedAt: nowOffsetDays(1, 8, 32),
+          finishedAt: nowOffsetDays(1, 8, 33),
+          lastOutcome: 'quality_failed'
+        })
+      }
+    ]
+  },
+  {
+    id: 'IMPOT20261105-004',
+    name: '导入·score_replay_20261105.csv',
+    task: {
+      targetDatasource: 'doris',
+      targetCluster: 'internal',
+      targetDatabase: 'ADM',
+      tableMode: 'existing',
+      targetTable: 'ads_user_summary',
+      fileName: 'score_replay_20261105.csv',
+      fileSize: 5_632_000,
+      delimiter: ',',
+      delimiterLabel: '逗号 ,',
+      encoding: 'utf-8',
+      hasHeader: true,
+      columns: cols([
+        ['col_01', 'string', 'U900123'],
+        ['col_02', 'double', '0.734'],
+        ['col_03', 'date', '2026-11-05'],
+        ['col_04', 'string', 'A']
+      ]),
+      writeMode: 'append',
+      skipErrorRows: true,
+      streamLoad: SL_CFG_004,
+      creator: '王运营',
+      createdAt: nowOffsetDays(2, 10, 5)
+    },
+    runs: [
+      {
+        status: 'success',
+        startedAt: nowOffsetDays(2, 10, 8),
+        finishedAt: nowOffsetDays(2, 10, 9),
+        note: '首次导入',
+        batches: seedBatches({
+          cfg: SL_CFG_004,
+          database: 'ADM',
+          taskId: 'IMPOT20261105-004',
+          runSeq: 1,
+          startedAt: nowOffsetDays(2, 10, 8),
+          finishedAt: nowOffsetDays(2, 10, 9)
+        })
+      },
+      {
+        status: 'failed',
+        startedAt: nowOffsetDays(0, 9, 20),
+        finishedAt: nowOffsetDays(0, 9, 21),
+        note: '重跑(复用历史 label)',
+        batches: seedBatches({
+          cfg: SL_CFG_004,
+          database: 'ADM',
+          taskId: 'IMPOT20261105-004',
+          runSeq: 2,
+          startedAt: nowOffsetDays(0, 9, 20),
+          finishedAt: nowOffsetDays(0, 9, 21),
+          allOutcome: 'label_exists'
+        })
       }
     ]
   }
@@ -380,7 +569,10 @@ const SEED_SPECS: SeedSpec[] = [
 
 /** 由 spec 生成 ImportTask 列表 */
 export const SEED_IMPORT_TASKS: ImportTask[] = SEED_SPECS.map(spec => {
-  const latest = spec.runs[0]
+  // 最近一次 = 开始时间最晚的 run(与 recordFromImportTask 的倒序口径一致)
+  const latest = spec.runs.length
+    ? [...spec.runs].sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0]
+    : undefined
   return {
     id: spec.id,
     name: spec.name,
@@ -398,6 +590,7 @@ export const SEED_IMPORT_TASKS: ImportTask[] = SEED_SPECS.map(spec => {
     columns: spec.task.columns.map(c => ({ ...c })),
     writeMode: spec.task.writeMode,
     skipErrorRows: spec.task.skipErrorRows,
+    streamLoad: spec.task.streamLoad,
     status: spec.task.taskStatus ?? (latest ? deriveTaskStatus(latest.status) : 'enabled'),
     creator: spec.task.creator,
     draft: spec.task.draft ?? false,
@@ -407,23 +600,48 @@ export const SEED_IMPORT_TASKS: ImportTask[] = SEED_SPECS.map(spec => {
   }
 })
 
-/** 由 spec 生成 ImportRun 列表 */
-export const SEED_IMPORT_RUNS: ImportRun[] = SEED_SPECS.flatMap(spec =>
-  spec.runs.map((r, rIdx) => ({
-    id: `${spec.id}-R${String(rIdx + 1).padStart(3, '0')}`,
-    taskId: spec.id,
-    status: r.status,
-    creator: spec.task.creator,
-    rowsRead: r.rowsRead,
-    rowsWritten: r.rowsWritten,
-    rowsRejected: r.rowsRejected ?? 0,
-    costMs: r.costMs,
-    startedAt: r.startedAt,
-    finishedAt: r.finishedAt,
-    errorMessage: r.errorMessage,
-    note: r.note
-  }))
-)
+/** 由 spec 生成 ImportRun 列表(有批次的运行由批次响应汇总派生指标) */
+export const SEED_IMPORT_RUNS: ImportRun[] = SEED_SPECS.flatMap(spec => {
+  const cfg = spec.task.streamLoad
+  return spec.runs.map((r, rIdx) => {
+    const batches = r.batches ?? []
+    const sumLoaded = batches.reduce((s, b) => s + b.response.NumberLoadedRows, 0)
+    const sumFiltered = batches.reduce((s, b) => s + b.response.NumberFilteredRows, 0)
+    const sumCost = batches.reduce((s, b) => s + b.response.LoadTimeMs, 0)
+    const firstBatch = batches[0]
+    const lastBatch = batches[batches.length - 1]
+    const derivedError =
+      cfg && lastBatch && r.status === 'failed'
+        ? mapResponseStatusToRun(lastBatch.response, cfg).errorMessage
+        : undefined
+    return {
+      id: `${spec.id}-R${String(rIdx + 1).padStart(3, '0')}`,
+      taskId: spec.id,
+      status: r.status,
+      creator: spec.task.creator,
+      rowsRead: r.rowsRead ?? batches.reduce((s, b) => s + b.rowsRead, 0),
+      rowsWritten: r.rowsWritten ?? sumLoaded,
+      rowsRejected: r.rowsRejected ?? sumFiltered,
+      costMs: r.costMs ?? sumCost,
+      startedAt: r.startedAt,
+      finishedAt: r.finishedAt,
+      errorMessage: r.errorMessage ?? derivedError,
+      note: r.note,
+      loadMode: (cfg ? 'stream_load' : 'direct') as ImportLoadMode,
+      batches: batches.length ? batches : undefined,
+      request:
+        cfg && firstBatch
+          ? buildStreamLoadRequest({
+              config: cfg,
+              database: spec.task.targetDatabase,
+              table: spec.task.targetTable,
+              fileName: spec.task.fileName,
+              label: firstBatch.label
+            })
+          : undefined
+    }
+  })
+})
 
 /** ImportRunStatus → ImportTaskStatus */
 export function deriveTaskStatus(run: ImportRunStatus): ImportTaskStatus {
@@ -443,6 +661,9 @@ export function recordFromImportTask(t: ImportTask, allRuns: ImportRun[]): Impor
     columns: t.columns.map(c => ({ ...c })),
     runStatus: latest?.status ?? 'pending',
     latestRunId: latest?.id,
+    loadMode: latest?.loadMode ?? (t.streamLoad ? 'stream_load' : 'direct'),
+    latestRequest: latest?.request,
+    latestBatches: latest?.batches,
     rowsRead: latest?.rowsRead ?? 0,
     rowsWritten: latest?.rowsWritten ?? 0,
     rowsRejected: latest?.rowsRejected ?? 0,

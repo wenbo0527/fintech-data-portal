@@ -138,6 +138,9 @@
             </a-collapse-item>
             <a-collapse-item key="external" header="外数信息配置">
               <a-divider orientation="left">外数价格与备注</a-divider>
+              <div v-if="selectedExternalIds.length" style="text-align: right; margin-bottom: 8px">
+                <a-link @click="openExternalArchive(String(activeExternalId || selectedExternalIds[0] || ''))">查看当前外数档案</a-link>
+              </div>
               <template v-if="selectedExternalIds.length">
                 <a-tabs v-model:active-key="activeExternalId">
                   <a-tab-pane v-for="extId in selectedExternalIds" :key="String(extId)" :title="externalLabel(extId)">
@@ -334,17 +337,25 @@ const externalLabel = (id: string | number) => {
   return p ? `${p.name}（${p.supplier || '—'}${p.interfaceNo ? ' / ' + p.interfaceNo : ''}）` : String(id)
 }
 
+const openExternalArchive = (id: string) => {
+  if (!id) return
+  router.push({ path: `/variable-hub/external-data/archive/${id}` })
+}
+
 const goBack = () => router.push('/budget/contracts')
 
 function ensureConfigFor(extKey: string) {
   if (!externalConfigs[extKey]) {
     const p = products.value.find((x: any) => String(x.id) === String(extKey))
     const pricing = store.getPricing(extKey)
+    const currentContract = store.list.find((c: any) => String(c.id) === id) as any
+    const contractName = currentContract?.externalProductNames?.[extKey] || p?.name || ''
     externalConfigs[extKey] = pricing || {
       // 原判断依据是档案「渠道＝文件批量」，该字段已下线，统一默认「查询计费」
       billingMode: '查询计费',
       billingType: 'fixed',
       basePrice: p?.unitPrice || 0,
+      contractName,
       tiers: [],
       remark: ''
     }
@@ -392,6 +403,14 @@ const saveEdit = async () => {
       // 两轴与派生主体一起写回，下次加载不必再反解
       ;(contract as any).cooperationOrg = form.cooperationOrg
       ;(contract as any).dataSupplier = form.dataSupplier || ''
+      // 关联外数与合同专属名称一起写回，后续档案详情不必再靠主体名现算
+      ;(contract as any).externalProductIds = selectedExternalIds.value.map((id) => String(id))
+      ;(contract as any).externalProductNames = selectedExternalIds.value.reduce((names: Record<string, string>, id) => {
+        const key = String(id)
+        const configured = externalConfigs[key]?.contractName
+        if (configured) { names[key] = configured }
+        return names
+      }, { ...((contract as any).externalProductNames || {}) })
       contract.signReportNo = form.signReportNo || undefined
       contract.initialOccupiedAmount = Number(form.initialOccupiedAmount) || 0
       contract.amount = Number(form.amount) || contract.amount
@@ -442,11 +461,14 @@ const loadData = async () => {
     form.expireDate = (contract as any).expireDate || undefined
     currentStatus.value = contract.status
 
-    // 模拟关联外数：按两轴取同机构下的档案（原写法拿主体全称比档案 supplier，机构全称一条也匹不上）
-    const relatedProducts = products.value.filter((p: any) => matchesAxes(p))
-    const initialIds = relatedProducts.slice(0, 2).map(p => p.id)
-    initialSelectedIds.value = [...initialIds]
-    selectedExternalIds.value = [...initialIds]
+    // 优先读合同上落库的外数 ID；存量合同没有该字段时，才按两轴兜底现算
+    const persistedIds = ((contract as any).externalProductIds || []).map((x: any) => String(x))
+    const validIds = persistedIds.filter((pid) => products.value.some((p: any) => String(p.id) === pid))
+    const fallbackIds = persistedIds.length
+      ? validIds
+      : products.value.filter((p: any) => matchesAxes(p)).slice(0, 2).map((p: any) => String(p.id))
+    initialSelectedIds.value = [...fallbackIds]
+    selectedExternalIds.value = [...fallbackIds]
     selectedExternalIds.value.forEach(extId => ensureConfigFor(String(extId)))
     if (selectedExternalIds.value.length) {
       activeExternalId.value = selectedExternalIds.value[0]

@@ -401,6 +401,13 @@ interface Props {
   mode?: RegisterDrawerMode
   /** 编辑模式下的既有特征资产（VariableAssetMock / VariableDraftMock）*/
   editData?: any
+  /** 从外数档案/回溯落库跳入时携带的跨域锚点 */
+  externalRefs?: {
+    tableName?: string
+    archiveId?: string
+    interfaceNo?: string
+    evaluationId?: string | number
+  }
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -409,7 +416,8 @@ const props = withDefaults(defineProps<Props>(), {
   requirementData: () => null,
   source: 'ledger',
   mode: 'create',
-  editData: () => null
+  editData: () => null,
+  externalRefs: () => ({})
 })
 
 const emit = defineEmits<{
@@ -596,7 +604,8 @@ function createEmptyForm(): RegisterFormPayload {
     creator: '小李',
     sourceType: 'internal',
     excelAttachment: undefined,
-    useRequirementDoc: false
+    useRequirementDoc: false,
+    sourceRefs: undefined
   }
 }
 
@@ -805,6 +814,18 @@ watch(() => props.visible, (v) => {
   errors.name = undefined
   errors.featureCnName = undefined
 
+  const refs = props.externalRefs || {}
+  if (refs.tableName || refs.archiveId || refs.interfaceNo || refs.evaluationId != null) {
+    const sourceRefs: NonNullable<RegisterFormPayload['sourceRefs']> = {}
+    if (refs.archiveId) { sourceRefs.externalArchiveId = refs.archiveId }
+    if (refs.interfaceNo) { sourceRefs.externalServiceId = refs.interfaceNo }
+    if (refs.evaluationId != null) { sourceRefs.externalEvaluationId = refs.evaluationId }
+    form.sourceRefs = sourceRefs
+    form.sourceType = 'external'
+    form.dataTableName = refs.tableName || ''
+    form.sourceTableAfter = refs.tableName || ''
+  }
+
   if (isEdit.value) {
     prefillFromVariable(props.editData)
     return
@@ -848,6 +869,7 @@ function prefillFromVariable(d: any) {
   form.excelAttachment = p.excelAttachment || d.excelAttachment || undefined
   form.useRequirementDoc = false
   form.derivationId = d.derivationId || undefined
+  form.sourceRefs = Object.keys(form.sourceRefs || {}).length ? form.sourceRefs : (d.sourceRefs ? { ...d.sourceRefs } : undefined)
 }
 
 /** 需求列表「去注册」：DerivationRecord → B1 表单字段映射（全量预填）*/

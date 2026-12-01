@@ -103,21 +103,6 @@ export const backtrackProductsMock: BacktrackProduct[] = [
     ],
   },
   {
-    name: '人行征信-公共基础信息回溯',
-    interfaceId: 'PBC1001',
-    agencyCode: 'PBC',
-    productCode: '',
-    registered: true,
-    fields: [
-      { name: 'id_md5', comment: '主体标识（MD5加密）' },
-      { name: 'phone_md5', comment: '手机号标识（MD5加密）' },
-      { name: 'credit_query_cnt_6m', comment: '近6月征信查询次数' },
-      { name: 'card_cnt', comment: '名下银行卡数量' },
-      { name: 'account_open_months', comment: '账户开户时长（月）' },
-      { name: 'review_data', comment: '回溯日期' },
-    ],
-  },
-  {
     name: '上海数据集团-工商司法信息回溯',
     interfaceId: 'SHGJ2006',
     agencyCode: 'SHGJ',

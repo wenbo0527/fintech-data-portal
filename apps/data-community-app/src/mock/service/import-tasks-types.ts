@@ -7,6 +7,8 @@
  *   - 目标数据源:Hive 或 Doris
  *   - 写入方式:写入已有表(文件列 → 表列字段映射)或新建表(从文件表头自动解析列结构)
  *   - 执行方式:单次,保存即执行一次(pending → running → success / failed),失败可重跑
+ *   - 2026-11 增补:目标为 Doris 时写入链路改为 StreamLoad(HTTP PUT),协议模型见本文件
+ *     StreamLoad 段与 mock/service/stream-load.ts;目标为 Hive 时保持原有直写链路不变
  *
  * 复用同步任务的 DataSource / 目标库表白名单,避免二次维护元数据。
  */
@@ -26,6 +28,119 @@ export type ImportRunStatus = 'pending' | 'running' | 'success' | 'failed'
 
 /** 文件编码 */
 export type ImportEncoding = 'utf-8' | 'gbk' | 'gb2312' | 'latin1'
+
+/* ------------------------------------------------------------------ */
+/* StreamLoad(Doris HTTP PUT)协议模型                                   */
+/*  2026-11 新增:目标数据源为 Doris 时,导入改走 StreamLoad 链路;        */
+/*  Hive 任务 streamLoad 恒为 undefined,沿用原有直写链路。               */
+/* ------------------------------------------------------------------ */
+
+/** StreamLoad 支持的数据格式;分隔符文本固定 csv(json 未支持) */
+export type StreamLoadFormat = 'csv'
+
+/** StreamLoad 提交结果状态(与 Doris FE 返回体 Status 字段取值一致) */
+export type StreamLoadStatus = 'Success' | 'Fail' | 'Quality Failed' | 'Label Already Exists'
+
+/** 写入链路:stream_load = Doris StreamLoad / direct = Hive 直写(现有链路) */
+export type ImportLoadMode = 'stream_load' | 'direct'
+
+/** StreamLoad 写权限门禁结论 */
+export type StreamLoadGateReason = 'ok' | 'privilege_read' | 'db_not_granted' | 'no_account'
+
+/** StreamLoad 执行账号来源 */
+export type StreamLoadAccountKind = 'personal' | 'etl' | 'none'
+
+/** StreamLoad 门禁结论(能否导入 + 用哪个账号执行) */
+export interface StreamLoadGate {
+  /** 能否发起 StreamLoad */
+  ok: boolean
+  /** 实际执行账号名 */
+  account: string
+  /** 账号来源:个人可写 / 平台 ETL 服务账号 / 无 */
+  accountKind: StreamLoadAccountKind
+  /** 结论口径 */
+  reason: StreamLoadGateReason
+  /** 页面提示文案 */
+  note: string
+}
+
+/** StreamLoad 配置(挂在 Doris 任务上) */
+export interface StreamLoadConfig {
+  /** FE 主机名,由目标集群派生,如 fe-internal.doris.internal */
+  feHost: string
+  /** FE HTTP 端口,固定 8030 */
+  feHttpPort: number
+  /** Doris 写入账号名(仅展示,密码永不落字段) */
+  account: string
+  /** 账号来源:个人可写 / 平台 ETL 服务账号 */
+  accountKind?: StreamLoadAccountKind
+  /** 数据格式,固定 csv */
+  format: StreamLoadFormat
+  /** column_separator 头的实际字符 */
+  columnSeparator: string
+  /** columns 头:启用列按列序拼成的 `a`,`b` 串 */
+  columnsHeader: string
+  /** label 前缀(默认 imp) */
+  labelPrefix: string
+  /** 首批 label:`{prefix}_{taskId}_R{runSeq}-1` */
+  label: string
+  /** 计划导入总行数(解析得到,用于分批与每批行数展示) */
+  rowsTotal: number
+  /** 精确一次:命中 Label Already Exists 时视为已成功而非失败 */
+  labelExactlyOnce: boolean
+  /** strict_mode:true = 不合规值置默认值后写入,false = 整行过滤 */
+  strictMode: boolean
+  /** max_filter_ratio:错误行容忍率,0~1 */
+  maxFilterRatio: number
+  /** timeout(秒) */
+  timeoutSec: number
+  /** partitions 头,仅目标为分区表时出现 */
+  partitions?: string
+  /** 计划批次数 */
+  batches: number
+}
+
+/** 拼好的 HTTP 请求快照(存入 run,供回放与复制 curl) */
+export interface StreamLoadRequest {
+  method: 'PUT'
+  url: string
+  /** 按展示顺序排列的请求头(value 已做脱敏与转义渲染) */
+  headers: { name: string; value: string }[]
+  /** 请求体说明(不存文件内容) */
+  bodyHint: string
+  /** 可复制的单行 curl */
+  curl: string
+}
+
+/** StreamLoad 响应体(字段名保持 Doris 原生大小写) */
+export interface StreamLoadResponse {
+  Status: StreamLoadStatus
+  TxnId: string
+  Label: string
+  TwoPhaseCommit: 'false'
+  NumberTotalRows: number
+  NumberLoadedRows: number
+  NumberFilteredRows: number
+  NumberUnqualifiedRows: number
+  LoadBytes: number
+  LoadTimeMs: number
+  Message: string
+  ErrorURL: string
+}
+
+/** 分批提交中的一批执行结果 */
+export interface StreamLoadBatch {
+  /** 批次序号(1-based) */
+  index: number
+  /** 本批 label */
+  label: string
+  /** 本批读取行数 */
+  rowsRead: number
+  /** FE 响应 */
+  response: StreamLoadResponse
+  startedAt: string
+  finishedAt: string
+}
 
 /**
  * 分隔符预设:label 展示名,value 实际字符(custom 时由用户输入覆盖)
@@ -92,6 +207,12 @@ export interface ImportRun {
   errorMessage?: string
   /** 备注 */
   note?: string
+  /** 本次运行的写入链路(缺视为 direct,兼容历史数据) */
+  loadMode?: ImportLoadMode
+  /** StreamLoad 请求快照(仅 loadMode = stream_load) */
+  request?: StreamLoadRequest
+  /** 分批结果(仅 loadMode = stream_load) */
+  batches?: StreamLoadBatch[]
 }
 
 /** 数据导入任务(配置实体) */
@@ -126,8 +247,10 @@ export interface ImportTask {
   columns: ImportColumn[]
   /** 写入方式 */
   writeMode: ImportWriteMode
-  /** 是否跳过错误行 */
+  /** 是否跳过错误行(Hive 链路语义;Doris 链路由 maxFilterRatio 表达) */
   skipErrorRows: boolean
+  /** StreamLoad 配置;仅 targetDatasource = doris 时存在 */
+  streamLoad?: StreamLoadConfig
   /** 任务级状态 */
   status: ImportTaskStatus
   /** 发起人 */
@@ -151,6 +274,12 @@ export interface ImportRecord extends ImportTask {
   runStatus: ImportRunStatus
   /** 最近一次 run 编号 */
   latestRunId?: string
+  /** 写入链路(来自最近一次 run,缺为 direct) */
+  loadMode: ImportLoadMode
+  /** 最近一次 run 的 StreamLoad 请求快照 */
+  latestRequest?: StreamLoadRequest
+  /** 最近一次 run 的分批结果 */
+  latestBatches?: StreamLoadBatch[]
   rowsRead: number
   rowsWritten: number
   rowsRejected: number
@@ -177,6 +306,8 @@ export interface CreateImportTaskInput {
   columns: ImportColumn[]
   writeMode: ImportWriteMode
   skipErrorRows: boolean
+  /** StreamLoad 配置;Hive 分支传 undefined */
+  streamLoad?: StreamLoadConfig
   note?: string
   draft: boolean
   creator: string

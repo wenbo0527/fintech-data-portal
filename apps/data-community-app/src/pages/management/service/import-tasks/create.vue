@@ -8,7 +8,9 @@
         <a-space>
           <a-button @click="goBack">取消</a-button>
           <a-button @click="onSaveDraft">存草稿</a-button>
-          <a-button type="primary" :loading="submitting" @click="onSaveAndRun">保存并导入</a-button>
+          <a-button type="primary" :loading="submitting" :disabled="submitBlocked" @click="onSaveAndRun">
+            保存并导入
+          </a-button>
         </a-space>
       </template>
     </PageHeader>
@@ -28,6 +30,22 @@
       </ul>
     </a-alert>
 
+    <!-- StreamLoad 写权限门禁(仅 Doris) -->
+    <a-alert
+      v-if="isStreamLoad && gateReady"
+      :type="streamLoadGate.ok ? 'info' : 'warning'"
+      show-icon
+      class="imp-create__alert"
+      :title="streamLoadGate.ok ? 'StreamLoad 执行账号已就绪' : 'StreamLoad 暂不可提交'"
+    >
+      <div>{{ streamLoadGate.note }}</div>
+      <div class="imp-hint">
+        密码以 ${DORIS_PASSWORD} 占位,不会出现在页面与任务快照中;
+        {{ streamLoadGate.accountKind === 'etl' ? '个人自助账号为只读,不影响平台代写。' : '写权限由 DBA 管理端授予。' }}
+      </div>
+      <a-button v-if="!streamLoadGate.ok" size="mini" type="text" @click="goDbAccount">去申请账号</a-button>
+    </a-alert>
+
     <a-form :model="form" layout="vertical" class="imp-create__form">
       <!-- ═══ ① 目标数据源 ═══ -->
       <a-card title="① 目标数据源" :bordered="false">
@@ -37,6 +55,16 @@
             <a-radio value="doris">Doris</a-radio>
           </a-radio-group>
           <div class="imp-hint">文件将被写入所选数据源的目标库表;数据源仅支持 Hive 与 Doris。</div>
+          <div class="imp-badge">
+            <template v-if="isStreamLoad">
+              <a-tag size="small" color="arcoblue">StreamLoad</a-tag>
+              <span class="imp-hint">写入方式:Doris StreamLoad(HTTP PUT · 单次同步提交 · 超限自动分批)</span>
+            </template>
+            <template v-else>
+              <a-tag size="small" color="gray">直写</a-tag>
+              <span class="imp-hint">写入方式:Hive 直写(现有链路,不经过 StreamLoad)</span>
+            </template>
+          </div>
         </a-form-item>
         <a-row :gutter="16">
           <a-col :span="12">
@@ -183,6 +211,9 @@
           <div v-if="form.tableMode === 'existing'" class="imp-hint" style="margin-bottom: 8px">
             默认按同名列自动匹配;未匹配到的目标列需手动选择,留空表示该文件列不导入
           </div>
+          <div v-if="isStreamLoad" class="imp-hint" style="margin-bottom: 8px">
+            启用列会按列序写进 StreamLoad 的 <code>columns</code> 头;关闭的列不出现在 header 中,即不参与导入
+          </div>
           <a-table :columns="mapColumns" :data="form.columns" :pagination="false" row-key="index" size="small">
             <template #enabled="{ record }">
               <a-switch v-model="record.enabled" size="small" />
@@ -241,7 +272,20 @@
             <a-tag color="green">新建表 · 首次全量写入</a-tag>
             <div class="imp-hint">目标表尚不存在,首次执行按列结构建表并全量写入,无追加 / 覆盖之分</div>
           </a-col>
-          <a-col :span="8">
+          <!-- Doris:错误行由 max_filter_ratio 表达;Hive:保留原开关 -->
+          <a-col v-if="isStreamLoad" :span="8">
+            <div class="imp-sub">错误行容忍率 max_filter_ratio</div>
+            <a-input-number
+              v-model="form.maxFilterRatio"
+              :min="0"
+              :max="1"
+              :step="0.01"
+              :precision="3"
+              style="width: 130px"
+            />
+            <div class="imp-hint">超过该比例则整批 Quality Failed;0 = 遇到错误行即失败</div>
+          </a-col>
+          <a-col v-else :span="8">
             <div class="imp-sub">错误行处理</div>
             <a-switch v-model="form.skipErrorRows" />
             <span class="imp-hint" style="margin-left: 8px">
@@ -249,6 +293,56 @@
             </span>
           </a-col>
         </a-row>
+
+        <!-- StreamLoad 协议参数(仅 Doris) -->
+        <a-row v-if="isStreamLoad" :gutter="24" style="margin-bottom: 12px">
+          <a-col :span="8">
+            <div class="imp-sub">
+              严格模式 <code class="imp-code">strict_mode</code>
+              <a-tooltip content="关(默认):类型不合规的行整行过滤并计入 NumberFilteredRows;开:不合规值置默认值后仍写入">
+                <icon-question-circle style="margin-left: 4px; color: var(--color-text-3)" />
+              </a-tooltip>
+            </div>
+            <a-switch v-model="form.strictMode" />
+            <span class="imp-hint" style="margin-left: 8px">
+              {{ form.strictMode ? '不合规值置默认值后写入' : '整行过滤并计入 filtered' }}
+            </span>
+          </a-col>
+          <a-col :span="5">
+            <div class="imp-sub">timeout(秒)</div>
+            <a-input-number v-model="form.timeoutSec" :min="STREAM_LOAD_MIN_TIMEOUT_SEC" :step="60" style="width: 130px" />
+          </a-col>
+          <a-col :span="5">
+            <div class="imp-sub">label 前缀</div>
+            <a-input v-model="form.labelPrefix" :max-length="16" style="width: 130px" />
+          </a-col>
+          <a-col :span="6">
+            <div class="imp-sub">
+              精确一次
+              <a-tooltip content="开:命中 Label Already Exists 视为已成功(幂等不重写);关:视为失败并由重跑换新 label">
+                <icon-question-circle style="margin-left: 4px; color: var(--color-text-3)" />
+              </a-tooltip>
+            </div>
+            <a-switch v-model="form.labelExactlyOnce" />
+          </a-col>
+          <a-col v-if="targetIsPartitioned" :span="8" style="margin-top: 8px">
+            <div class="imp-sub">目标分区 partitions</div>
+            <a-input v-model="form.partitions" placeholder="如:dt=2026-11-27,留空自动路由" allow-clear />
+          </a-col>
+        </a-row>
+
+        <a-alert v-if="isStreamLoad" type="info" show-icon class="imp-sl-steps">
+          <template v-if="form.tableMode === 'new'">
+            执行分两步:<b>① CREATE TABLE</b> 建表 → <b>② PUT _stream_load</b> 写入(StreamLoad 要求目标表已存在)
+          </template>
+          <template v-else-if="form.writeMode === 'overwrite'">
+            执行分两步:<b>① TRUNCATE {{ targetFullTable }}</b> 清空 → <b>② PUT _stream_load</b> 写入(StreamLoad 本身无覆盖语义)
+          </template>
+          <template v-else>
+            单步执行:<b>PUT _stream_load</b> 追加写入;任一批失败整体回滚,不会出现半批可见
+          </template>
+        </a-alert>
+
         <a-row :gutter="16">
           <a-col :span="12">
             <a-form-item label="任务名称" required>
@@ -274,8 +368,30 @@
             <a-descriptions-item v-if="form.tableMode === 'existing'" label="写入方式">{{ form.writeMode === 'append' ? '追加' : '覆盖' }}</a-descriptions-item>
             <a-descriptions-item v-else label="写入说明">新建表 · 首次全量写入</a-descriptions-item>
             <a-descriptions-item label="执行方式">保存后立即执行一次</a-descriptions-item>
+            <a-descriptions-item v-if="isStreamLoad" label="写入链路">
+              StreamLoad · {{ streamLoadGate.account || '未就绪' }}
+            </a-descriptions-item>
+            <a-descriptions-item v-if="isStreamLoad" label="StreamLoad 参数">
+              strict_mode={{ form.strictMode }} · filter={{ form.maxFilterRatio }} · timeout={{ form.timeoutSec }}s
+            </a-descriptions-item>
+            <a-descriptions-item v-if="isStreamLoad" label="分批 / label">
+              {{ streamLoadConfig?.batches ?? 1 }} 批 · {{ form.labelPrefix }}_任务编号_R1-*
+            </a-descriptions-item>
           </a-descriptions>
         </div>
+      </a-card>
+
+      <!-- ═══ ⑥ StreamLoad 请求预览(仅 Doris) ═══ -->
+      <a-card v-if="isStreamLoad" title="⑥ StreamLoad 请求预览" :bordered="false">
+        <template v-if="previewRequest && streamLoadConfig">
+          <StreamLoadPanel :request="previewRequest" :config="streamLoadConfig" />
+          <div class="imp-hint">
+            预览随参数实时重算;label 中的任务编号与 R1 在保存时替换为真实值,重跑会自动追加 -r{n} 保证唯一。
+          </div>
+        </template>
+        <a-alert v-else type="info" show-icon>
+          请先选择目标库与目标表,预览会随分隔符 / 字段映射 / 策略参数实时重算
+        </a-alert>
       </a-card>
     </a-form>
   </PageContainer>
@@ -299,6 +415,7 @@ import { useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import PageContainer from '@/components-dca/common/PageContainer.vue'
 import PageHeader from '@/components-dca/common/PageHeader.vue'
+import StreamLoadPanel from '@/components-dca/service/StreamLoadPanel.vue'
 import { useImportTaskStore } from '@/stores-dca/management/import-task'
 import {
   CUSTOM_DELIMITER,
@@ -310,13 +427,29 @@ import {
   tableColumnsOf,
   targetTablesOf
 } from '@/mock/service/import-tasks'
+import {
+  STREAM_LOAD_DEFAULT_FILTER_RATIO,
+  STREAM_LOAD_DEFAULT_TIMEOUT_SEC,
+  STREAM_LOAD_FE_PORT,
+  STREAM_LOAD_LABEL_PREFIX_DEFAULT,
+  STREAM_LOAD_LABEL_PREFIX_RE,
+  STREAM_LOAD_MIN_TIMEOUT_SEC,
+  buildBatchLabel,
+  buildColumnsHeader,
+  buildStreamLoadRequest,
+  feHostOf,
+  planBatchCount
+} from '@/mock/service/stream-load'
 import type { DataSource } from '@/mock/service/sync-tasks-types'
 import type {
   ImportColumn,
   ImportEncoding,
   ImportPreview,
   ImportTableMode,
-  ImportWriteMode
+  ImportWriteMode,
+  StreamLoadConfig,
+  StreamLoadGate,
+  StreamLoadRequest
 } from '@/mock/service/import-tasks-types'
 
 const router = useRouter()
@@ -344,6 +477,13 @@ const form = reactive({
   columns: [] as ImportColumn[],
   writeMode: 'append' as ImportWriteMode,
   skipErrorRows: true,
+  /** StreamLoad 参数(仅目标为 doris 时生效) */
+  maxFilterRatio: STREAM_LOAD_DEFAULT_FILTER_RATIO,
+  strictMode: false,
+  timeoutSec: STREAM_LOAD_DEFAULT_TIMEOUT_SEC,
+  labelPrefix: STREAM_LOAD_LABEL_PREFIX_DEFAULT,
+  labelExactlyOnce: true,
+  partitions: '',
   name: '',
   note: ''
 })
@@ -482,6 +622,77 @@ const targetFullTable = computed(() => {
   const table = form.tableMode === 'new' ? form.targetTable || '(未命名)' : pickedTargetTable.value?.tableName || '(未选择)'
   return `${db}.${table}`
 })
+
+/* ─────── StreamLoad(Doris 链路) ─────── */
+
+/** 目标为 Doris 时走 StreamLoad,否则走 Hive 直写 */
+const isStreamLoad = computed(() => form.targetDatasource === 'doris')
+
+/** StreamLoad 写权限门禁(未选库时结论不参与提示) */
+const streamLoadGate = computed<StreamLoadGate>(() => {
+  const p = parseConnection(form.connection)
+  return store.canStreamLoadTo(form.targetDatasource, p?.cluster ?? '', p?.database ?? '')
+})
+
+/** 门禁提示是否具备判定前提(已选目标库) */
+const gateReady = computed(() => !!pickedDb.value)
+
+/** 「保存并导入」是否被门禁阻断 */
+const submitBlocked = computed(
+  () => isStreamLoad.value && gateReady.value && !streamLoadGate.value.ok
+)
+
+/** 目标表名(新建 / 已有统一取) */
+const targetTableName = computed(() =>
+  form.tableMode === 'new' ? form.targetTable : pickedTargetTable.value?.tableName ?? ''
+)
+
+/** 目标表是否分区表(仅已有表可判定) */
+const targetIsPartitioned = computed(() => pickedTargetTable.value?.isPartitioned === true)
+
+/** 预览用的 StreamLoad 配置(未选库表 / 非 Doris 时为 null) */
+const streamLoadConfig = computed<StreamLoadConfig | null>(() => {
+  const p = parseConnection(form.connection)
+  if (!isStreamLoad.value || !p || !targetTableName.value) return null
+  return {
+    feHost: feHostOf(p.cluster),
+    feHttpPort: STREAM_LOAD_FE_PORT,
+    account: streamLoadGate.value.account || '(无可用写入账号)',
+    accountKind: streamLoadGate.value.accountKind,
+    format: 'csv',
+    columnSeparator: delimiterChar.value || ',',
+    columnsHeader: buildColumnsHeader(form.columns),
+    labelPrefix: form.labelPrefix,
+    // taskId 在保存时才生成,预览用占位符
+    label: buildBatchLabel({ prefix: form.labelPrefix, taskId: '{taskId}', runSeq: 1, batchIndex: 1 }),
+    rowsTotal: preview.value.totalRows,
+    labelExactlyOnce: form.labelExactlyOnce,
+    strictMode: form.strictMode,
+    maxFilterRatio: Number(form.maxFilterRatio),
+    timeoutSec: Number(form.timeoutSec),
+    partitions: targetIsPartitioned.value ? form.partitions || undefined : undefined,
+    batches: planBatchCount({ fileSize: fileSize.value, totalRows: preview.value.totalRows })
+  }
+})
+
+/** 预览用的 PUT 请求(与执行时快照同一套拼装函数) */
+const previewRequest = computed<StreamLoadRequest | null>(() => {
+  const cfg = streamLoadConfig.value
+  const p = parseConnection(form.connection)
+  if (!cfg || !p || !targetTableName.value) return null
+  return buildStreamLoadRequest({
+    config: cfg,
+    database: p.database,
+    table: targetTableName.value,
+    fileName: fileName.value || 'data.csv',
+    label: cfg.label
+  })
+})
+
+/** 门禁不通过时,引导去数据库账号管理 */
+function goDbAccount() {
+  router.push({ name: 'unified-query-db-account' })
+}
 
 /* ─────── 列结构 / 映射同步 ─────── */
 
@@ -632,6 +843,24 @@ const errors = computed(() => {
       list.push({ field: '字段映射', message: `${unmapped.length} 个启用列尚未映射目标表列` })
     }
   }
+  if (isStreamLoad.value) {
+    if (gateReady.value && !streamLoadGate.value.ok) {
+      list.push({ field: 'StreamLoad 账号', message: streamLoadGate.value.note })
+    }
+    const ratio = Number(form.maxFilterRatio)
+    if (!(ratio >= 0 && ratio <= 1)) {
+      list.push({ field: 'max_filter_ratio', message: '错误行容忍率需在 0 ~ 1 之间' })
+    }
+    if (!(Number(form.timeoutSec) >= STREAM_LOAD_MIN_TIMEOUT_SEC)) {
+      list.push({ field: 'timeout', message: `timeout 不得小于 ${STREAM_LOAD_MIN_TIMEOUT_SEC} 秒` })
+    }
+    if (!STREAM_LOAD_LABEL_PREFIX_RE.test(form.labelPrefix)) {
+      list.push({ field: 'label 前缀', message: '小写字母开头,仅含小写字母 / 数字 / 下划线,最长 16 位' })
+    }
+    if (parsed.value && !buildColumnsHeader(form.columns)) {
+      list.push({ field: 'columns', message: '至少启用 1 列才能生成 StreamLoad columns 头' })
+    }
+  }
   return list
 })
 
@@ -660,6 +889,7 @@ function buildInput(draft: boolean) {
     columns,
     writeMode: form.writeMode,
     skipErrorRows: form.skipErrorRows,
+    streamLoad: isStreamLoad.value ? streamLoadConfig.value ?? undefined : undefined,
     note: form.note,
     draft,
     creator: '王运营'
@@ -725,6 +955,17 @@ function save(draft: boolean) {
   font-weight: 600;
   color: var(--color-text-2);
   margin-bottom: 8px;
+}
+
+.imp-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.imp-sl-steps {
+  margin-bottom: 12px;
 }
 
 .imp-cell-sub {

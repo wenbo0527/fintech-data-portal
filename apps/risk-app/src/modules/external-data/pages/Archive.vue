@@ -8,7 +8,7 @@
         </div>
       <div class="header-actions">
         <a-space>
-          <a-button type="primary" @click="openCreate">新建外数</a-button>
+          <a-button type="primary" @click="openCreate">注册外数</a-button>
         </a-space>
       </div>
       </div>
@@ -91,11 +91,18 @@
           <a-table-column title="监控状态" :width="120">
             <template #cell="{ record }">{{ record.monitorStatus ?? '—' }}</template>
           </a-table-column>
-          <a-table-column title="操作" :width="160" fixed="right">
+          <a-table-column title="操作" :width="200" fixed="right">
             <template #cell="{ record }">
               <a-space>
-                <!-- R06：列表操作列只保留「查看档案」跳转详情，编辑在详情页完成 -->
                 <a-button size="small" type="text" @click="goDetailPage(record)">查看档案</a-button>
+                <a-dropdown @select="(key: any) => openEdit(record, key as EditMode)">
+                  <a-button size="small" type="text">编辑 <IconDown /></a-button>
+                  <template #content>
+                    <a-doption value="basic">编辑基本信息</a-doption>
+                    <a-doption value="interface">编辑接口信息</a-doption>
+                    <a-doption value="storage">编辑数据存储与血缘</a-doption>
+                  </template>
+                </a-dropdown>
               </a-space>
             </template>
           </a-table-column>
@@ -104,77 +111,258 @@
       </a-table>
   </a-card>
 
-    <!-- 档案编辑弹窗 (分步表单) -->
-    <!-- R06/R20：列表只提供「新建外数档案」，编辑入口在详情页 -->
-    <a-modal v-model:visible="editVisible" title="新建外数档案" :width="800" :footer="false" :mask-closable="false">
-      <a-steps :current="currentStep" style="margin-bottom: 24px" small>
-        <a-step title="基础信息" />
-        <a-step title="接口信息" />
-        <a-step title="数据存储与血缘" />
-      </a-steps>
+    <!-- 注册外数抽屉：基本信息 + 可折叠的接口信息 / 数据存储与血缘 -->
+    <a-drawer
+      v-model:visible="editVisible"
+      title="注册外数"
+      :width="720"
+      :footer="false"
+      :mask-closable="false"
+    >
+      <a-form :model="editForm" layout="vertical">
+        <a-row :gutter="16">
+          <a-col :span="12">
+            <a-form-item field="name" label="数源名称" required>
+              <a-input v-model="editForm.name" placeholder="请输入数源名称" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item field="cooperationOrg" label="合作机构" required>
+              <a-select v-model="editForm.cooperationOrg" allow-clear allow-search placeholder="请选择合作机构" :options="creditAgencyOptions" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item field="supplier" label="供应商" required>
+              <a-select v-model="editForm.supplier" allow-clear allow-create allow-search placeholder="请选择或输入供应商">
+                <a-option v-for="s in supplierDictOptions" :key="s" :value="s">{{ s }}</a-option>
+              </a-select>
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item field="externalDataType" label="数源种类" required>
+              <a-select v-model="editForm.externalDataType" placeholder="请选择数源种类">
+                <a-option v-for="t in EXTERNAL_DATA_TYPES" :key="t" :value="t">{{ t }}</a-option>
+              </a-select>
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item field="tags" label="标签">
+              <a-select v-model="editForm.tags" multiple allow-create placeholder="选择或输入标签（回车自定义）" :options="tagOptions" style="width: 100%" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="24">
+            <a-form-item field="usageScene" label="描述">
+              <a-textarea v-model="editForm.usageScene" placeholder="请描述该数源的使用场景与用途（选填）" :auto-size="{ minRows: 2, maxRows: 4 }" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+
+        <a-collapse v-model:active-key="registerActiveKeys" style="margin-top: 8px">
+          <a-collapse-item key="interface" header="接口信息（选填 · 填写接口编号自动带出）">
+            <a-row :gutter="16">
+              <a-col :span="8">
+                <a-form-item field="interfaceNo" label="接口编号">
+                  <a-input v-model="editForm.interfaceNo" placeholder="输入接口编号自动带出" allow-clear />
+                </a-form-item>
+              </a-col>
+              <a-col :span="16">
+                <a-form-item field="apiUrl" label="接口地址">
+                  <a-select v-model="editForm.apiUrl" placeholder="随接口编号自动带出，可修改" allow-create allow-search>
+                    <a-option value="https://api.provider.com/v1/query">https://api.provider.com/v1/query (默认查询)</a-option>
+                    <a-option value="https://api.provider.com/v2/auth">https://api.provider.com/v2/auth (身份核验)</a-option>
+                    <a-option value="https://api.provider.com/v1/batch">https://api.provider.com/v1/batch (批量接口)</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item field="requestMethod" label="请求方式">
+                  <a-select v-model="editForm.requestMethod" placeholder="随接口编号自动带出">
+                    <a-option value="GET">GET</a-option>
+                    <a-option value="POST">POST</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+            </a-row>
+
+            <div style="margin-bottom: 16px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span><strong>入参定义</strong></span>
+                <a-button type="outline" size="small" @click="addInputParam">添加参数</a-button>
+              </div>
+              <a-table :data="editForm.inputParams" :pagination="false" size="small">
+                <template #columns>
+                  <a-table-column title="参数名">
+                    <template #cell="{ record }"><a-input v-model="record.name" size="small" /></template>
+                  </a-table-column>
+                  <a-table-column title="类型">
+                    <template #cell="{ record }">
+                      <a-select v-model="record.type" size="small">
+                        <a-option value="string">String</a-option>
+                        <a-option value="number">Number</a-option>
+                      </a-select>
+                    </template>
+                  </a-table-column>
+                  <a-table-column title="必填">
+                    <template #cell="{ record }"><a-switch v-model="record.required" size="small" /></template>
+                  </a-table-column>
+                  <a-table-column title="是否为要素">
+                    <template #cell="{ record }"><a-switch v-model="record.isElement" size="small" /></template>
+                  </a-table-column>
+                  <a-table-column title="操作" :width="80">
+                    <template #cell="{ rowIndex }"><a-button type="text" status="danger" size="small" @click="removeInputParam(rowIndex)">删除</a-button></template>
+                  </a-table-column>
+                </template>
+              </a-table>
+            </div>
+
+            <div style="margin-bottom: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span><strong>出参定义</strong></span>
+                <a-button type="outline" size="small" @click="addOutputParam">添加参数</a-button>
+              </div>
+              <a-table :data="editForm.outputParams" :pagination="false" size="small">
+                <template #columns>
+                  <a-table-column title="参数名">
+                    <template #cell="{ record }"><a-input v-model="record.name" size="small" /></template>
+                  </a-table-column>
+                  <a-table-column title="类型">
+                    <template #cell="{ record }">
+                      <a-select v-model="record.type" size="small">
+                        <a-option value="string">String</a-option>
+                        <a-option value="number">Number</a-option>
+                        <a-option value="boolean">Boolean</a-option>
+                      </a-select>
+                    </template>
+                  </a-table-column>
+                  <a-table-column title="描述">
+                    <template #cell="{ record }"><a-input v-model="record.description" size="small" /></template>
+                  </a-table-column>
+                  <a-table-column title="操作" :width="80">
+                    <template #cell="{ rowIndex }"><a-button type="text" status="danger" size="small" @click="removeOutputParam(rowIndex)">删除</a-button></template>
+                  </a-table-column>
+                </template>
+              </a-table>
+            </div>
+          </a-collapse-item>
+
+          <a-collapse-item key="storage" header="数据存储与血缘（选填）">
+            <a-alert type="info" style="margin-bottom: 16px;">
+              接口信息与标准化外数底表均已配置时为「已上线」，仅填一项为「待完善技术档案」，均未填为「引入中」。
+            </a-alert>
+            <a-row :gutter="16">
+              <a-col :span="10">
+                <a-form-item field="targetDatabase" label="数据库">
+                  <a-select v-model="editForm.targetDatabase" allow-search placeholder="搜索数据库">
+                    <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :span="14">
+                <a-form-item field="targetTable" label="数据表">
+                  <a-select v-model="editForm.targetTable" allow-search allow-create placeholder="搜索或输入表名">
+                    <a-option v-for="t in tableOptions" :key="t.value" :value="t.value">{{ t.label }}</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row :gutter="16">
+              <a-col :span="10">
+                <a-form-item field="wideTableDatabase" label="宽表库名">
+                  <a-select v-model="editForm.wideTableDatabase" allow-search placeholder="搜索库名">
+                    <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :span="14">
+                <a-form-item field="wideTableName" label="宽表表名">
+                  <a-select v-model="editForm.wideTableName" allow-search allow-create placeholder="搜索或输入宽表表名">
+                    <a-option v-for="t in wideTableOptions" :key="t.value" :value="t.value">{{ t.label }}</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-space v-if="fullTargetTable">
+              <a-button type="outline" size="small" @click="viewTableFields(fullTargetTable)">查看字段</a-button>
+              <a-button type="outline" size="small" @click="viewDataLineage(fullTargetTable)">查看血缘</a-button>
+            </a-space>
+          </a-collapse-item>
+        </a-collapse>
+
+        <div style="text-align: right; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-neutral-3);">
+          <a-space>
+            <a-button @click="editVisible = false">取消</a-button>
+            <a-button type="primary" :loading="saving" @click="saveCreate">确认注册</a-button>
+          </a-space>
+        </div>
+      </a-form>
+    </a-drawer>
+
+    <!-- 编辑抽屉：基本信息 / 接口信息 / 数据存储与血缘 -->
+    <a-drawer
+      v-model:visible="editDrawerVisible"
+      :title="editDrawerTitle"
+      :width="820"
+      :footer="false"
+      :mask-closable="false"
+    >
+      <div class="register-status-bar">
+        <span class="register-status-label">当前状态</span>
+        <a-tag :color="derivedStatusMeta.color" class="register-status-tag">{{ derivedStatusMeta.label }}</a-tag>
+        <span class="register-status-tip">{{ derivedStatusTip }}</span>
+      </div>
 
       <a-form :model="editForm" layout="vertical">
-        <!-- 步骤1：基础信息 -->
-        <div v-show="currentStep === 1">
+        <!-- 编辑基本信息 -->
+        <template v-if="editMode === 'basic'">
           <a-row :gutter="16">
-            <a-col :span="8">
-              <a-form-item field="name" label="外数名称" required>
-                <a-input v-model="editForm.name" placeholder="请输入外数名称" />
+            <a-col :span="12">
+              <a-form-item field="name" label="数源名称" required>
+                <a-input v-model="editForm.name" placeholder="请输入数源名称" />
               </a-form-item>
             </a-col>
-            <!-- 两轴口径：合作机构＝持牌征信机构四档，供应商＝实际供数/接入厂商，口径见 mock/orgDictionaries.ts -->
-            <a-col :span="8">
+            <a-col :span="12">
               <a-form-item field="cooperationOrg" label="合作机构" required>
-                <a-select v-model="editForm.cooperationOrg" allow-clear allow-search placeholder="选择合作机构" :options="cooperationOrgOptions" />
+                <a-select v-model="editForm.cooperationOrg" allow-clear allow-search placeholder="请选择合作机构" :options="creditAgencyOptions" />
               </a-form-item>
             </a-col>
-            <a-col :span="8">
-              <!-- 原「渠道」轴已并入供应商（2026-11-03），候选取字典枚举且允许输入新厂商 -->
-              <a-form-item field="supplier" label="供应商">
-                <a-select v-model="editForm.supplier" allow-clear allow-create allow-search placeholder="选择或输入供应商名称">
+            <a-col :span="12">
+              <a-form-item field="supplier" label="供应商" required>
+                <a-select v-model="editForm.supplier" allow-clear allow-create allow-search placeholder="请选择或输入供应商">
                   <a-option v-for="s in supplierDictOptions" :key="s" :value="s">{{ s }}</a-option>
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
-              <!-- R22：外数类型决定是否存落库环节，为必填 -->
-              <a-form-item field="externalDataType" label="外数类型" required>
-                <a-select v-model="editForm.externalDataType" placeholder="选择外数类型">
+            <a-col :span="12">
+              <a-form-item field="externalDataType" label="数源种类" required>
+                <a-select v-model="editForm.externalDataType" placeholder="请选择数源种类">
                   <a-option v-for="t in EXTERNAL_DATA_TYPES" :key="t" :value="t">{{ t }}</a-option>
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
-              <!-- R129：新建档案一律进入「引入中」，状态由业务事件流转，不开放人工任选 -->
-              <a-form-item field="status" label="当前状态">
-                <a-input :model-value="ARCHIVE_STATUS_META.importing.label" disabled />
-              </a-form-item>
-            </a-col>
-            <a-col :span="24">
-              <a-form-item field="usageScene" label="使用场景" required>
-                <a-textarea v-model="editForm.usageScene" placeholder="请详细描述该数据的使用场景" />
-              </a-form-item>
-            </a-col>
             <a-col :span="24">
               <a-form-item field="tags" label="标签">
-                <a-input-tag v-model="editForm.tags" placeholder="输入后回车添加标签" allow-clear />
+                <a-select v-model="editForm.tags" multiple allow-create placeholder="选择或输入标签（回车自定义）" :options="tagOptions" style="width: 100%" />
+              </a-form-item>
+            </a-col>
+            <a-col :span="24">
+              <a-form-item field="usageScene" label="描述">
+                <a-textarea v-model="editForm.usageScene" placeholder="请描述该数源的使用场景与用途（选填）" :auto-size="{ minRows: 2, maxRows: 4 }" />
               </a-form-item>
             </a-col>
           </a-row>
-        </div>
+        </template>
 
-        <!-- 步骤2：接口信息 -->
-        <div v-show="currentStep === 2">
+        <!-- 编辑接口信息 -->
+        <template v-if="editMode === 'interface'">
           <a-row :gutter="16">
-            <!-- PRD R03: 新增接口号字段，非必填，后期可更改 -->
             <a-col :span="8">
               <a-form-item field="interfaceNo" label="接口号">
-                <a-input v-model="editForm.interfaceNo" placeholder="接口号（非必填，后期可补充）" />
+                <a-input v-model="editForm.interfaceNo" placeholder="选填，后期可补充" />
               </a-form-item>
             </a-col>
             <a-col :span="16">
-              <a-form-item field="apiUrl" label="接口地址" required>
-                <a-select v-model="editForm.apiUrl" placeholder="请选择或输入 API 接口地址" allow-create allow-search>
+              <a-form-item field="apiUrl" label="接口地址">
+                <a-select v-model="editForm.apiUrl" placeholder="请选择或输入接口地址" allow-create allow-search>
                   <a-option value="https://api.provider.com/v1/query">https://api.provider.com/v1/query (默认查询)</a-option>
                   <a-option value="https://api.provider.com/v2/auth">https://api.provider.com/v2/auth (身份核验)</a-option>
                   <a-option value="https://api.provider.com/v1/batch">https://api.provider.com/v1/batch (批量接口)</a-option>
@@ -182,8 +370,8 @@
               </a-form-item>
             </a-col>
             <a-col :span="8">
-              <a-form-item field="requestMethod" label="请求方式" required>
-                <a-select v-model="editForm.requestMethod" placeholder="选择请求方式">
+              <a-form-item field="requestMethod" label="请求方式">
+                <a-select v-model="editForm.requestMethod" placeholder="请选择请求方式">
                   <a-option value="GET">GET</a-option>
                   <a-option value="POST">POST</a-option>
                 </a-select>
@@ -191,7 +379,6 @@
             </a-col>
           </a-row>
 
-          <a-divider orientation="left" style="margin-top: 0">数据要素模型</a-divider>
           <div style="margin-bottom: 16px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
               <span><strong>入参定义</strong></span>
@@ -251,39 +438,69 @@
               </template>
             </a-table>
           </div>
-        </div>
+        </template>
 
-        <!-- 步骤3：数据存储与血缘 -->
-        <div v-show="currentStep === 3">
+        <!-- 编辑数据存储与血缘 -->
+        <template v-if="editMode === 'storage'">
           <a-alert type="info" style="margin-bottom: 16px;">
-            新建阶段这些信息可先留空（需求文档 R07「先签协议后引入」），后续在详情页补齐。
+            接口信息与标准化外数底表均已配置时为「已上线」，仅填一项为「待完善技术档案」，均未填为「引入中」。
           </a-alert>
-          <a-form-item field="targetTable" label="落库目标表">
-            <a-input v-model="editForm.targetTable" placeholder="如 dw_ods.ods_ext_retro_std，在线实时调用可留空" allow-clear />
-            <template #extra>
-              <div style="font-size: 12px; color: var(--color-text-3); margin-top: 4px;">
-                一张权威落库目标表，字段具体落位在详情页「落库字段映射」页签维护
-              </div>
-            </template>
-          </a-form-item>
-          <a-space v-if="editForm.targetTable">
-            <a-button type="outline" size="small" @click="viewTableFields(editForm.targetTable)">查看字段</a-button>
-            <a-button type="outline" size="small" @click="viewDataLineage(editForm.targetTable)">查看血缘</a-button>
+          <a-row :gutter="16">
+            <a-col :span="10">
+              <a-form-item field="targetDatabase" label="数据库">
+                <a-select v-model="editForm.targetDatabase" allow-search placeholder="搜索数据库">
+                  <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="14">
+              <a-form-item field="targetTable" label="数据表">
+                <a-select v-model="editForm.targetTable" allow-search allow-create placeholder="搜索或输入表名">
+                  <a-option v-for="t in tableOptions" :key="t.value" :value="t.value">{{ t.label }}</a-option>
+                </a-select>
+                <template #extra>
+                  <div style="font-size: 12px; color: var(--color-text-3); margin-top: 4px;">
+                    一张权威底表，字段具体落位在详情页「落库字段映射」页签维护
+                  </div>
+                </template>
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-row :gutter="16">
+            <a-col :span="10">
+              <a-form-item field="wideTableDatabase" label="宽表库名">
+                <a-select v-model="editForm.wideTableDatabase" allow-search placeholder="搜索库名">
+                  <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="14">
+              <a-form-item field="wideTableName" label="宽表表名">
+                <a-select v-model="editForm.wideTableName" allow-search allow-create placeholder="搜索或输入宽表表名">
+                  <a-option v-for="t in wideTableOptions" :key="t.value" :value="t.value">{{ t.label }}</a-option>
+                </a-select>
+                <template #extra>
+                  <div style="font-size: 12px; color: var(--color-text-3); margin-top: 4px;">
+                    与数据标准表一致，按库名 + 表名登记，供下游取数与血缘追踪使用
+                  </div>
+                </template>
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-space v-if="fullTargetTable">
+            <a-button type="outline" size="small" @click="viewTableFields(fullTargetTable)">查看字段</a-button>
+            <a-button type="outline" size="small" @click="viewDataLineage(fullTargetTable)">查看血缘</a-button>
           </a-space>
-        </div>
+        </template>
 
-        <!-- 底部导航按钮 -->
         <div style="text-align: right; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-neutral-3);">
           <a-space>
-            <a-button @click="editVisible = false">取消</a-button>
-            <a-button v-if="currentStep > 1" @click="currentStep--">上一步</a-button>
-            <a-button v-if="currentStep < 3" type="primary" @click="nextStep">下一步</a-button>
-            <a-button v-if="currentStep === 3" type="primary" :loading="saving" @click="saveEdit">保存并完成</a-button>
+            <a-button @click="editDrawerVisible = false">取消</a-button>
+            <a-button type="primary" :loading="saving" @click="saveEdit">保存</a-button>
           </a-space>
         </div>
-
       </a-form>
-    </a-modal>
+    </a-drawer>
 
     <!-- 查看表字段抽屉 -->
     <a-drawer v-model:visible="tableFieldsVisible" :width="500" :title="tableFieldsTitle">
@@ -303,14 +520,17 @@ import { reactive, onMounted, computed, ref, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useRouter } from 'vue-router'
 import { useExternalDataStore } from '@/modules/external-data/stores'
-import { IconDownload } from '@arco-design/web-vue/es/icon'
+import { IconDown, IconDownload } from '@arco-design/web-vue/es/icon'
 import DateUtils from '@/utils/dateUtils'
+import { buildDataCommunityUrl } from '@/utils/appLinks'
 import { COOPERATION_ORG_OPTIONS, SUPPLIER_OPTIONS } from '../mock/orgDictionaries'
 import {
   ARCHIVE_STATUS_META, ARCHIVE_STATUS_OPTIONS, EXTERNAL_DATA_TYPES,
   type ArchiveStatus, type ExternalDataType, type InterfaceParam,
 } from '../mock/archiveProducts'
 import { getStdTableColumns } from '../mock/stdTableSchema'
+import { getInterfaceProfile } from '../mock/interfaceProfiles'
+import { hiveTablesMock } from '../mock/hiveTables'
 
 const router = useRouter()
 const store = useExternalDataStore()
@@ -319,10 +539,14 @@ const loading = ref(false)
 const saving = ref(false)
 /** 列表直接读 Store 的产品主数据（唯一事实源 mock/archiveProducts），不再在本页二次加工造值 */
 const productsView = computed(() => store.products as any[])
-/** 合作机构候选 = 闭集四档（百行 / 朴道 / 钱塘 / 其他）；供应商候选池见 mock/orgDictionaries.ts */
-const cooperationOrgOptions = computed(() => COOPERATION_ORG_OPTIONS.map((n) => ({ label: n, value: n })))
-/** 新建表单的供应商候选：走字典全集，不按存量数据反推（否则刚下线的厂商就选不到了） */
+/** 合作机构候选：闭集四档，按「朴道 / 百行 / 钱塘 / 其他」展示，取值与字典同源 */
+const creditAgencyOptions = ['朴道', ...COOPERATION_ORG_OPTIONS.filter((n) => n !== '朴道')].map((n) => ({ label: n, value: n }))
+/** 标签候选：推荐 / 汰换 / 观察等业务口径，允许回车自定义 */
+const tagOptions = ['推荐', '汰换', '观察', '外数', '风控', '批量', '特殊'].map((t) => ({ label: t, value: t }))
+/** 注册表单的供应商候选：走字典全集，不按存量数据反推（否则刚下线的厂商就选不到了） */
 const supplierDictOptions = SUPPLIER_OPTIONS
+/** 落库库候选：取自 Hive 表字典去重，默认 dw_dwd（用户口径） */
+const databaseOptions = Array.from(new Set(hiveTablesMock.map((t) => t.database)))
 /** 列表筛选用供应商：只取存量里真出现过的值，避免选了空结果 */
 const supplierOptions = computed(() => Array.from(new Set(productsView.value.map((p: any) => p.supplier).filter(Boolean))))
 /** 六状态选项：快速过滤条、状态下拉、详情页徽标共用同一份枚举 */
@@ -376,43 +600,69 @@ const exportList = () => {
 }
 onMounted(async () => { await store.fetchProducts(); sessionStorage.setItem('archiveId', archiveId.value); const q = router.currentRoute.value.query as any; const status = q?.status; const supplier = q?.supplier; if (status) { filters.status = String(status); filters.statusQuick = String(status) } if (supplier) { filters.suppliers = [String(supplier)] } if (status || supplier) applyFilter() })
 const editVisible = ref(false)
-const currentStep = ref(1)
-
-const nextStep = () => {
-  if (currentStep.value === 1) {
-    if (!editForm.name || !editForm.usageScene) {
-      Message.warning('请填写必填的基础信息')
-      return
-    }
-    // R21：产品名称、合作机构、供应商、外数类型四项建案必填，缺任何一项不得进步骤2
-    if (!editForm.cooperationOrg) {
-      Message.warning('请选择合作机构（需求文档 R21 建案必填）')
-      return
-    }
-    if (!editForm.supplier) {
-      Message.warning('请选择供应商（需求文档 R21 建案必填）')
-      return
-    }
-    // R22：外数类型决后方能判定是否需走落库环节，步骤1 就拦住
-    if (!editForm.externalDataType) {
-      Message.warning('请选择外数类型')
-      return
-    }
-  } else if (currentStep.value === 2) {
-    if (!editForm.apiUrl) {
-      Message.warning('请填写接口地址')
-      return
-    }
-  }
-  currentStep.value++
-}
+/** 注册抽屉折叠面板：默认两项都收起 */
+const registerActiveKeys = ref<string[]>([])
+/** 编辑抽屉：三种独立编辑模式 */
+type EditMode = 'basic' | 'interface' | 'storage'
+const editDrawerVisible = ref(false)
+const editMode = ref<EditMode>('basic')
+const editingId = ref('')
+const editDrawerTitle = computed(() => ({ basic: '编辑基本信息', interface: '编辑接口信息', storage: '编辑数据存储与血缘' })[editMode.value])
 
 const editForm = reactive({ 
   name: '', cooperationOrg: '', supplier: '', status: 'importing' as ArchiveStatus, apiUrl: '', requestMethod: 'POST', interfaceNo: '', externalDataType: '' as ExternalDataType | '',
   inputParams: [{ name: '', type: 'string', required: true, isElement: false }] as InterfaceParam[],
   outputParams: [{ name: '', type: 'string', description: '' }] as InterfaceParam[],
-  targetTable: '',
+  targetDatabase: 'dw_dwd', targetTable: '',
+  wideTableDatabase: 'dw_dwd', wideTableName: '', wideTableUrl: '',
   businessGoal: '', expectedBenefit: '', usageScene: '', billingMode: 'per_call', unitPrice: 0, billingCycle: 'month', currency: 'CNY', effectiveDate: '', expireDate: '', tags: [] as string[], businessImpact: '', alternativeSolution: '', businessRisk: '', remark: '' 
+})
+
+/** 按所选库联动表候选，均支持搜索；allow-create 保留手工录入新表的能力 */
+const tableOptions = computed(() => hiveTablesMock.filter((t) => t.database === editForm.targetDatabase).map((t) => ({ label: `${t.table} · ${t.description}`, value: t.table })))
+/** 完整落库表名（库.表），数据层仍以完整名作为「标准化外数底表」事实源 */
+const fullTargetTable = computed(() => {
+  const db = String(editForm.targetDatabase || '').trim()
+  const table = String(editForm.targetTable || '').trim()
+  return db && table ? `${db}.${table}` : ''
+})
+
+/** 外数宽表与数据标准表同口径：库名 + 表名两段录入，保存时拼回完整地址兼容旧字段 */
+const wideTableOptions = computed(() => hiveTablesMock.filter((t) => t.database === editForm.wideTableDatabase).map((t) => ({ label: `${t.table} · ${t.description}`, value: t.table })))
+const fullWideTable = computed(() => {
+  const db = String(editForm.wideTableDatabase || '').trim()
+  const table = String(editForm.wideTableName || '').trim()
+  return db && table ? `${db}.${table}` : ''
+})
+
+/** 接口信息是否已填：接口地址或接口号任一有值 */
+const hasInterfaceInfo = computed(() => Boolean(editForm.apiUrl.trim() || editForm.interfaceNo.trim()))
+/** 标准化外数底表是否已填（库 + 表齐全） */
+const hasStandardTable = computed(() => Boolean(fullTargetTable.value))
+/** 状态推导：两项齐备→已上线，仅一项→待完善技术档案，均未填→引入中 */
+const derivedStatus = computed<ArchiveStatus>(() => {
+  if (hasInterfaceInfo.value && hasStandardTable.value) return 'online'
+  if (hasInterfaceInfo.value || hasStandardTable.value) return 'pending_tech_profile'
+  return 'importing'
+})
+const derivedStatusMeta = computed(() => ARCHIVE_STATUS_META[derivedStatus.value])
+const derivedStatusTip = computed(() => {
+  if (derivedStatus.value === 'online') return '接口信息与标准化外数底表均已配置'
+  if (derivedStatus.value === 'pending_tech_profile') return `仅配置${hasInterfaceInfo.value ? '接口信息' : '标准化外数底表'}，补齐另一项即为已上线`
+  return '注册后按技术档案填写情况自动流转状态'
+})
+
+/** 注册抽屉填写接口编号即带出接口地址、请求方式与入参出参（未登记编号走通用模板） */
+watch(() => editForm.interfaceNo, (no) => {
+  // 编辑抽屉保留已保存的参数定义，不被字典值覆盖
+  if (!editVisible.value) return
+  const value = String(no || '').trim()
+  if (!value) return
+  const profile = getInterfaceProfile(value)
+  editForm.apiUrl = profile.apiUrl
+  editForm.requestMethod = profile.requestMethod
+  editForm.inputParams = profile.inputParams.map((x) => ({ ...x }))
+  editForm.outputParams = profile.outputParams.map((x) => ({ ...x }))
 })
 
 const tableFieldsVisible = ref(false)
@@ -429,16 +679,46 @@ const viewTableFields = (tableName?: string) => {
 
 const viewDataLineage = (tableName?: string) => {
   if (!tableName) { Message.warning('请先填写落库表名'); return }
-  router.push({ path: '/discovery/lineage', query: { tableName } })
+  window.open(buildDataCommunityUrl(`/discovery/lineage?tableName=${encodeURIComponent(tableName)}`), '_blank')
 }
 
 const openCreate = () => { 
-  currentStep.value = 1;
   editForm.name = ''; editForm.cooperationOrg = ''; editForm.supplier = ''; editForm.status = 'importing'; editForm.apiUrl = ''; editForm.requestMethod = 'POST'; editForm.interfaceNo = '';
   editForm.inputParams = [{ name: '', type: 'string', required: true, isElement: false }];
   editForm.outputParams = [{ name: '', type: 'string', description: '' }];
-  editForm.targetTable = '';
+  editForm.targetDatabase = 'dw_dwd'; editForm.targetTable = '';
+  editForm.wideTableDatabase = 'dw_dwd'; editForm.wideTableName = ''; editForm.wideTableUrl = '';
   editForm.businessGoal = ''; editForm.expectedBenefit = ''; editForm.usageScene = ''; editForm.billingMode = 'per_call'; editForm.unitPrice = 0; editForm.billingCycle = 'month'; editForm.currency = 'CNY'; editForm.effectiveDate = ''; editForm.expireDate = ''; editForm.tags = []; editForm.businessImpact = ''; editForm.alternativeSolution = ''; editForm.businessRisk = ''; editForm.remark = ''; editVisible.value = true 
+}
+
+/** 打开独立编辑抽屉：全量带入产品数据，顶部状态条可实时反映接口/底表齐备度 */
+const openEdit = (record: any, mode: EditMode) => {
+  const p: any = store.productById(record.id) || record
+  editingId.value = String(record.id)
+  editMode.value = mode
+  editForm.name = p.name || ''
+  editForm.cooperationOrg = p.cooperationOrg || ''
+  editForm.supplier = p.supplier || ''
+  editForm.externalDataType = p.externalDataType || ''
+  editForm.tags = Array.isArray(p.tags) ? [...p.tags] : []
+  editForm.usageScene = p.usageScene || p.description || ''
+  editForm.interfaceNo = p.interfaceNo || ''
+  editForm.apiUrl = p.interfaceName || ''
+  editForm.requestMethod = 'POST'
+  editForm.inputParams = Array.isArray(p.inputParams) && p.inputParams.length ? p.inputParams.map((x: any) => ({ ...x })) : [{ name: '', type: 'string', required: true, isElement: false }]
+  editForm.outputParams = Array.isArray(p.outputParams) && p.outputParams.length ? p.outputParams.map((x: any) => ({ ...x })) : [{ name: '', type: 'string', description: '' }]
+  // 存量 targetTable 为「库.表」完整名，拆到库/表两个下拉；无库前缀时按默认 dw_dwd 处理
+  const fullName = String(p.targetTable || '')
+  const dot = fullName.indexOf('.')
+  editForm.targetDatabase = dot > 0 ? fullName.slice(0, dot) : 'dw_dwd'
+  editForm.targetTable = dot > 0 ? fullName.slice(dot + 1) : fullName
+  // 旧版 wideTableUrl 是「库.表」自由文本，读取时拆成两段；新数据优先读独立字段
+  const wideUrl = String(p.wideTableUrl || '')
+  const wideDot = wideUrl.indexOf('.')
+  editForm.wideTableDatabase = p.wideTableDatabase || (wideDot > 0 ? wideUrl.slice(0, wideDot) : 'dw_dwd')
+  editForm.wideTableName = p.wideTableName || (wideDot > 0 ? wideUrl.slice(wideDot + 1) : wideUrl)
+  editForm.wideTableUrl = wideUrl
+  editDrawerVisible.value = true
 }
 
 // 添加/删除入参
@@ -458,40 +738,99 @@ const removeOutputParam = (index: number) => {
 }
 
 const goDetailPage = (record: any) => { router.push({ path: `/variable-hub/external-data/archive/${String(record.id)}`, query: { from: 'archive', archiveId: archiveId.value } }) }
-const saveEdit = async () => {
-  if (!editForm.usageScene) { Message.error('请填写使用场景'); return }
+/** 注册：基本信息必填，折叠面板里的接口信息与技术档案选填，状态按齐备度推导 */
+const saveCreate = async () => {
+  if (!editForm.name.trim()) { Message.warning('请填写数源名称'); return }
+  if (!editForm.cooperationOrg) { Message.warning('请选择合作机构'); return }
+  if (!editForm.supplier) { Message.warning('请选择或输入供应商'); return }
+  if (!editForm.externalDataType) { Message.warning('请选择数源种类'); return }
   saving.value = true
   try {
     const pick = (arr: InterfaceParam[]) => arr
       .map((x) => ({ name: String(x.name || '').trim(), type: x.type, required: x.required, description: x.description, isElement: x.isElement }))
       .filter((x) => x.name)
-    // 业务主键：优先用接口编号，否则按时间戳生成，保证与 productCode 同一命名空间
-    const id = (editForm.interfaceNo || '').trim() || `CUSTOM-${Date.now()}`
+    const id = editForm.interfaceNo.trim() || `CUSTOM-${Date.now()}`
     await store.saveProduct({
       id,
       productCode: id,
-      name: editForm.name,
+      name: editForm.name.trim(),
       cooperationOrg: editForm.cooperationOrg,
       supplier: editForm.supplier,
       status: 'importing' as ArchiveStatus,
-      interfaceNo: editForm.interfaceNo,
-      usageScene: editForm.usageScene,
-      billingMode: editForm.billingMode,
-      unitPrice: editForm.unitPrice,
-      billingCycle: editForm.billingCycle,
-      currency: editForm.currency,
-      effectiveDate: editForm.effectiveDate,
-      expireDate: editForm.expireDate,
+      interfaceNo: editForm.interfaceNo.trim(),
+      interfaceName: editForm.apiUrl.trim() || undefined,
+      usageScene: editForm.usageScene.trim(),
+      description: editForm.usageScene.trim(),
       tags: Array.isArray(editForm.tags) && editForm.tags.length ? [...editForm.tags] : ['外数', '风控'],
       externalDataType: editForm.externalDataType || undefined,
-      targetTable: editForm.targetTable.trim(),
+      targetTable: fullTargetTable.value,
+      wideTableDatabase: editForm.wideTableDatabase.trim(),
+      wideTableName: editForm.wideTableName.trim(),
+      wideTableUrl: fullWideTable.value || undefined,
       inputParams: pick(editForm.inputParams),
       outputParams: pick(editForm.outputParams),
-    }, '列表页新建档案')
-    Message.success('档案新建成功')
+    }, '列表页注册外数')
+    if (derivedStatus.value !== 'importing') {
+      await store.transitionProductStatus(id, derivedStatus.value, '注册外数时按技术档案齐备度推导')
+    }
+    Message.success('外数注册成功')
     editVisible.value = false
   } catch (e: any) {
-    Message.error(e?.message || '档案新建失败')
+    Message.error(e?.message || '外数注册失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 独立编辑：按模式只写对应字段，避免一次编辑覆盖其他分区的数据 */
+const saveEdit = async () => {
+  if (editMode.value === 'basic') {
+    if (!editForm.name.trim()) { Message.warning('请填写数源名称'); return }
+    if (!editForm.cooperationOrg) { Message.warning('请选择合作机构'); return }
+    if (!editForm.supplier) { Message.warning('请选择或输入供应商'); return }
+    if (!editForm.externalDataType) { Message.warning('请选择数源种类'); return }
+  }
+  saving.value = true
+  try {
+    const id = editingId.value
+    if (editMode.value === 'basic') {
+      await store.saveProduct({
+        id,
+        name: editForm.name.trim(),
+        cooperationOrg: editForm.cooperationOrg,
+        supplier: editForm.supplier,
+        externalDataType: editForm.externalDataType || undefined,
+        usageScene: editForm.usageScene.trim(),
+        description: editForm.usageScene.trim(),
+        tags: [...editForm.tags],
+      }, '编辑基本信息')
+    } else if (editMode.value === 'interface') {
+      const pick = (arr: InterfaceParam[]) => arr
+        .map((x) => ({ name: String(x.name || '').trim(), type: x.type, required: x.required, description: x.description, isElement: x.isElement }))
+        .filter((x) => x.name)
+      await store.saveProduct({
+        id,
+        interfaceNo: editForm.interfaceNo.trim(),
+        // 接口地址写入 interfaceName，作为「接口信息已配置」的持久标记供状态推导读取
+        interfaceName: editForm.apiUrl.trim() || undefined,
+        inputParams: pick(editForm.inputParams),
+        outputParams: pick(editForm.outputParams),
+      }, '编辑接口信息')
+      await store.syncTechProfileStatus(id, '编辑接口信息后校正技术档案齐备度')
+    } else {
+      await store.saveProduct({
+        id,
+        targetTable: fullTargetTable.value,
+        wideTableDatabase: editForm.wideTableDatabase.trim(),
+      wideTableName: editForm.wideTableName.trim(),
+      wideTableUrl: fullWideTable.value || undefined,
+      }, '编辑数据存储与血缘')
+      await store.syncTechProfileStatus(id, '编辑数据存储与血缘后校正技术档案齐备度')
+    }
+    Message.success('保存成功')
+    editDrawerVisible.value = false
+  } catch (e: any) {
+    Message.error(e?.message || '保存失败')
   } finally {
     saving.value = false
   }
@@ -513,4 +852,17 @@ const statusColor = (s?: string) => statusMeta(s)?.color || 'gray'
 .header-info h2 { margin: 0 0 8px; }
 .page-description { color: var(--color-text-2); }
 .toolbar { margin-top: 12px; }
+.register-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border: 1px solid var(--color-neutral-3);
+  border-radius: 4px;
+  background: var(--color-fill-1);
+}
+.register-status-label { font-weight: 600; color: var(--color-text-1); }
+.register-status-tag { margin: 0; }
+.register-status-tip { font-size: 12px; color: var(--color-text-3); }
 </style>

@@ -36,7 +36,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Message } from '@arco-design/web-vue'
+import { Message, Modal } from '@arco-design/web-vue'
 import { IconCloud, IconStorage, IconClockCircle, IconFindReplace, IconSafe, IconImport, IconSave } from '@arco-design/web-vue/es/icon'
 import ServiceApplicationDrawer from '../components/ServiceApplicationDrawer.vue'
 
@@ -124,9 +124,15 @@ const handleSceneClick = (scene: any) => {
   }
 }
 
-const handleSuccess = () => {
-  // 服务申请入口统一收敛到「服务场景入口」：申请已提交，关闭抽屉并停留在当前场景页
+const handleSuccess = (payload?: { name?: string; serviceType?: string }) => {
   drawerVisible.value = false
+  Modal.confirm({
+    title: '申请已提交',
+    content: `${payload?.name || '外数服务申请'}（${payload?.serviceType || currentServiceType.value || '外数服务'}）已进入审批流程，可到服务任务列表查看进度。`,
+    okText: '查看服务任务列表',
+    cancelText: '留在当前页',
+    onOk: () => router.push({ name: 'RiskExternalDataTaskList' })
+  })
 }
 
 const showDocs = (scene: any) => {

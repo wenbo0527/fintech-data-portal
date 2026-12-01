@@ -32,6 +32,8 @@ export interface ContractItem {
   initialOccupiedAmount?: number
   /** PRD I03: 合同中外数名称（外数→合同专属名称映射，按外数 ID 存储） */
   externalProductNames?: Record<string, string>
+  /** 合同显式关联的外数档案 ID（productCode/id），替代按两轴现算的隐式关系 */
+  externalProductIds?: string[]
 }
 
 export interface ContractListParams {
@@ -207,6 +209,24 @@ const MOCK_CONTRACTS: ContractItem[] = [
   },
 ]
 
+/**
+ * 存量合同 ↔ 外数档案的显式关系。
+ * 以前只有 productCount / 两轴，档案详情只能靠主体名现算，既对不上实际供数方也不可回写。
+ * 这里按合同主体补一层产品 ID 锚点；同盾/中诚信当前无档案，留空表示诚实空集。
+ */
+const SEED_EXTERNAL_PRODUCT_IDS: Record<string, string[]> = {
+  C001: ['BH_CREDIT_SCORE', 'BH_ID_VALIDATION', 'BH_PHONE_RISK', 'BH_BLACKLIST_CHECK', 'BH_CREDIT_QUERY'],
+  C002: ['BH_MULTI_QUERY', 'BH_CREDIT_QUERY'],
+  C003: ['PD_BEHAVIOR_RISK'],
+  C004: ['QT_CREDIT_RISK_SCORE', 'QT_FRAUD_BLACKLIST', 'QT_ENTERPRISE_TAX_INVOICE'],
+  C005: ['QT_CREDIT_RISK_SCORE'],
+  C006: [],
+  C007: [],
+}
+MOCK_CONTRACTS.forEach((contract) => {
+  contract.externalProductIds = SEED_EXTERNAL_PRODUCT_IDS[contract.id] || []
+})
+
 export async function getContracts(params: ContractListParams = {}): Promise<{ list: ContractItem[]; total: number }> {
   if (useMock) {
     let list = [...MOCK_CONTRACTS]
@@ -262,6 +282,7 @@ export async function createContract(data: Partial<ContractItem>): Promise<Contr
       initialOccupiedAmount: data.initialOccupiedAmount,
       expireDate: data.expireDate,
       externalProductNames: data.externalProductNames,
+      externalProductIds: data.externalProductIds || [],
     }
     MOCK_CONTRACTS.unshift(newItem)
     return newItem

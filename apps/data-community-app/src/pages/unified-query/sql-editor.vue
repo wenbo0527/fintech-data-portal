@@ -11,6 +11,10 @@
             <template #icon><icon-schedule /></template>
             任务调度
           </a-button>
+          <a-button @click="router.push({ name: 'service-import-create' })">
+            <template #icon><icon-upload /></template>
+            数据导入
+          </a-button>
         </a-space>
       </template>
     </PageHeader>
@@ -92,9 +96,179 @@
         </div>
       </div>
 
-      <!-- ═══ 右:SQL 编辑执行(F02-F09 / F11) + Copilot ═══ -->
+      <!-- ═══ 右:CSV 导入 + SQL 编辑执行(F02-F09 / F11) + Copilot ═══ -->
       <div class="uq-main">
-        <div class="uq-main__editor">
+        <div class="uq-main__stack">
+          <!-- CSV 导入(快速导入=前端写入 / 常规导入=StreamLoad) -->
+          <a-card class="uq-import" :bordered="false">
+            <div class="uq-import__head">
+              <div>
+                <div class="uq-import__title">CSV 文件导入</div>
+                <div class="uq-import__sub">
+                  上传 CSV 后可直接快速导入(前端写入)或常规导入(Doris StreamLoad);解析与写入均在浏览器本地完成
+                </div>
+              </div>
+              <a-space size="mini">
+                <a-tag size="small" color="green">快速导入 · 前端写入</a-tag>
+                <a-tag size="small" color="arcoblue">常规导入 · StreamLoad</a-tag>
+              </a-space>
+            </div>
+
+            <div class="uq-import__grid">
+              <!-- 左:文件上传与解析 -->
+              <div class="uq-import__col">
+                <a-upload
+                  draggable
+                  :show-file-list="false"
+                  :custom-request="handleCsvUpload"
+                  accept=".csv,text/csv,text/plain"
+                >
+                  <template #upload-button>
+                    <div class="uq-import__drop">
+                      <icon-upload style="font-size: 26px; color: rgb(var(--primary-6))" />
+                      <p class="uq-import__drop-text">
+                        拖拽 CSV 到此处或<span class="uq-import__hl"> 点击上传</span>
+                      </p>
+                      <p class="uq-import__hint">默认逗号分隔、首行为表头;解析在浏览器本地完成,不上传服务器</p>
+                    </div>
+                  </template>
+                </a-upload>
+
+                <template v-if="csvParsed">
+                  <a-descriptions :column="2" size="small" bordered class="uq-import__meta">
+                    <a-descriptions-item label="文件名"><code>{{ csvName }}</code></a-descriptions-item>
+                    <a-descriptions-item label="大小">{{ formatFileSize(csvSize) }}</a-descriptions-item>
+                    <a-descriptions-item label="列数">{{ csvPreview.columns.length }}</a-descriptions-item>
+                    <a-descriptions-item label="数据行数">{{ csvPreview.totalRows.toLocaleString() }}</a-descriptions-item>
+                  </a-descriptions>
+                  <a-table
+                    :columns="csvPreviewColumns"
+                    :data="csvPreviewData"
+                    :pagination="false"
+                    size="mini"
+                    :scroll="{ x: '100%' }"
+                  />
+                </template>
+              </div>
+
+              <!-- 右:目标与动作 -->
+              <div class="uq-import__col">
+                <a-form layout="vertical" :model="{}">
+                  <a-row :gutter="12">
+                    <a-col :span="8">
+                      <a-form-item label="目标数据源">
+                        <a-radio-group v-model="importDs" type="button" size="small">
+                          <a-radio value="doris">Doris</a-radio>
+                          <a-radio value="hive">Hive</a-radio>
+                        </a-radio-group>
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="16">
+                      <a-form-item label="目标集群 / 库">
+                        <a-cascader
+                          v-model="importConnection"
+                          :options="importDbOptions"
+                          placeholder="选择 集群/库"
+                          allow-clear
+                        />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                  <a-row :gutter="12">
+                    <a-col :span="10">
+                      <a-form-item label="目标表操作">
+                        <a-radio-group v-model="importTableMode" type="button" size="small">
+                          <a-radio value="existing">已有表</a-radio>
+                          <a-radio value="new">新建表</a-radio>
+                        </a-radio-group>
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="14">
+                      <a-form-item :label="importTableMode === 'new' ? '新表名' : '选择已有表'">
+                        <a-input
+                          v-if="importTableMode === 'new'"
+                          v-model="importTable"
+                          placeholder="如:ods_csv_import"
+                          allow-clear
+                        />
+                        <a-select
+                          v-else
+                          v-model="importTableId"
+                          placeholder="先选目标库,再选表"
+                          :disabled="!importPickedDb"
+                          allow-clear
+                        >
+                          <a-option v-for="t in importTables" :key="t.id" :value="t.id" :label="t.tableName">
+                            {{ t.tableName }}
+                          </a-option>
+                        </a-select>
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                </a-form>
+
+                <a-alert
+                  v-if="importDs === 'doris' && importPickedDb && !importGate.ok"
+                  type="warning"
+                  show-icon
+                  class="uq-import__gate"
+                >
+                  {{ importGate.note || '当前库无可用 StreamLoad 写入账号' }}
+                  <a-link style="margin-left: 8px" @click="router.push({ name: 'unified-query-db-account' })">去申请</a-link>
+                </a-alert>
+
+                <div class="uq-import__actions">
+                  <a-button
+                    type="outline"
+                    status="success"
+                    :loading="quickRunning"
+                    :disabled="!canQuickImport"
+                    @click="runQuickImport"
+                  >
+                    快速导入(前端写入)
+                  </a-button>
+                  <a-button
+                    type="primary"
+                    :loading="regularSubmitting"
+                    :disabled="!canRegularImport"
+                    @click="runRegularImport"
+                  >
+                    常规导入({{ importDs === 'doris' ? 'StreamLoad' : '平台任务' }})
+                  </a-button>
+                </div>
+                <div class="uq-import__hint">
+                  快速导入仅写入已有表,不生成任务;常规导入会创建导入任务并立即执行(仅 Doris 走 StreamLoad)
+                </div>
+
+                <a-progress
+                  v-if="quickRunning || quickStat"
+                  class="uq-import__progress"
+                  :percent="quickPercent / 100"
+                  size="small"
+                  :status="quickPercent >= 100 ? 'success' : 'normal'"
+                />
+                <div v-if="quickStat" class="uq-import__stat">
+                  已写入 <b>{{ quickStat.written.toLocaleString() }}</b> 行,
+                  跳过 <b>{{ quickStat.skipped.toLocaleString() }}</b> 行,
+                  耗时 {{ (quickStat.costMs / 1000).toFixed(1) }}s
+                  <span class="uq-import__hint">(前端写入演示,未经过 StreamLoad)</span>
+                </div>
+              </div>
+            </div>
+          </a-card>
+
+          <!-- SQL 折叠条(默认收起) -->
+          <div class="uq-sql-toggle" @click="sqlExpanded = !sqlExpanded">
+            <icon-right v-if="!sqlExpanded" />
+            <icon-down v-else />
+            <span class="uq-sql-toggle__title">SQL 查询与结果</span>
+            <a-tag size="small" color="gray">
+              {{ datasource === 'doris' ? 'Doris' : 'Hive' }} · {{ editor.activeTab?.title ?? '新建查询' }}
+            </a-tag>
+            <span class="uq-sql-toggle__hint">{{ sqlExpanded ? '点击收起 SQL 编辑区' : '点击展开 SQL 编辑区' }}</span>
+          </div>
+
+          <div v-show="sqlExpanded" class="uq-main__editor">
           <!-- Tab 区(F02) -->
           <a-tabs
             class="uq-tabs"
@@ -208,10 +382,11 @@
               </a-tab-pane>
             </a-tabs>
           </a-card>
+          </div>
         </div>
 
         <!-- ═══ Copilot 侧栏(P1) ═══ -->
-        <div v-if="copilotVisible && metaContext" class="uq-main__copilot">
+        <div v-if="copilotVisible && sqlExpanded && metaContext" class="uq-main__copilot">
           <CopilotPanel
             :context="metaContext"
             :selected-table="selectedTable"
@@ -385,7 +560,7 @@
  * 左侧 Tab 切换:脚本目录树(F13) / 数据库导航树(F01)。
  * 右侧:SQL 编辑器 + 结果/日志 + 工具栏(运行/保存/共享/历史/创建任务)。
  */
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageContainer from '@/components-dca/common/PageContainer.vue'
@@ -396,14 +571,38 @@ import LogViewer from '@/components-dca/unified-query/LogViewer.vue'
 import StatusTag from '@/components-dca/unified-query/StatusTag.vue'
 import DataSourceBadge from '@/components-dca/unified-query/DataSourceBadge.vue'
 import CopilotPanel from '@/components-dca/unified-query/CopilotPanel.vue'
+import {
+  delimiterLabelOf,
+  formatFileSize,
+  parseDelimitedText,
+  targetDatabasesOf,
+  targetTablesOf
+} from '@/mock/service/import-tasks'
+import {
+  STREAM_LOAD_DEFAULT_FILTER_RATIO,
+  STREAM_LOAD_DEFAULT_TIMEOUT_SEC,
+  STREAM_LOAD_FE_PORT,
+  STREAM_LOAD_LABEL_PREFIX_DEFAULT,
+  buildBatchLabel,
+  buildColumnsHeader,
+  feHostOf,
+  planBatchCount
+} from '@/mock/service/stream-load'
+import { useImportTaskStore } from '@/stores-dca/management/import-task'
+import type {
+  CreateImportTaskInput,
+  ImportPreview,
+  StreamLoadConfig,
+  StreamLoadGate
+} from '@/mock/service/import-tasks-types'
+import type { DataSource } from '@/mock/service/sync-tasks-types'
 import { useUqEditorStore } from '@/stores-dca/unified-query/editor'
 import { useUqScriptStore } from '@/stores-dca/unified-query/script'
 import { useUqTaskStore } from '@/stores-dca/unified-query/task'
-import { checkSelectStar, createQueryJob, formatSQL, splitStatements } from '@/mock/unified-query/executor'
+import { checkSelectStar, createQueryJob, formatSQL, splitStatements, type QueryJob } from '@/mock/unified-query/executor'
 import { DATABASE_TREE, getTableColumns } from '@/mock/unified-query/database'
 import { COLLEAGUES, SCHEDULE_PRESETS } from '@/mock/unified-query/tasks'
 import { buildMetadataContext, loadSemanticContractTerms, mergeWordsFromContract, type CopilotMetaContext } from '@/mock/unified-query/metadata-context'
-import type { QueryJob } from '@/mock/unified-query/executor'
 import type { CopilotIssue, DataSourceKey, DbTreeNode, ExecStatus, LogEntry, QueryHistory, QueryResult, ScriptRecord, TableColumn } from '@/mock/unified-query/types'
 
 const router = useRouter()
@@ -411,6 +610,7 @@ const route = useRoute()
 const editor = useUqEditorStore()
 const scriptStore = useUqScriptStore()
 const taskStore = useUqTaskStore()
+const importStore = useImportTaskStore()
 
 /* ── 编辑器执行状态 ────────────────────── */
 const editorRef = shallowRef<InstanceType<typeof SqlEditor> | null>(null)
@@ -436,6 +636,256 @@ const sharedFolders = computed(() => scriptStore.folders.filter(f => f.key.start
 
 /* ── 左侧 Tab 切换(F01 + F13) ── */
 const sidebarTab = ref<'scripts' | 'database'>('scripts')
+
+/* ── CSV 导入(快速导入=前端写入 / 常规导入=StreamLoad) ── */
+const sqlExpanded = ref(false)
+
+const csvName = ref('')
+const csvSize = ref(0)
+const csvParsed = ref(false)
+const csvPreview = ref<ImportPreview>({ columns: [], sampleRows: [], totalRows: 0, headerApplied: false })
+
+const importDs = ref<DataSource>('doris')
+const importConnection = ref('')
+const importTableMode = ref<'existing' | 'new'>('existing')
+const importTable = ref('')
+const importTableId = ref('')
+
+const quickRunning = ref(false)
+const quickPercent = ref(0)
+const quickStat = ref<{ written: number; skipped: number; total: number; costMs: number } | null>(null)
+const regularSubmitting = ref(false)
+let quickTimer: ReturnType<typeof setInterval> | null = null
+
+/** 目标库选项(按数据源分组:集群 → 库) */
+const importDbOptions = computed(() => {
+  const dbs = targetDatabasesOf(importDs.value)
+  const byCluster: Record<string, typeof dbs> = {}
+  for (const d of dbs) {
+    ;(byCluster[d.cluster] ??= []).push(d)
+  }
+  return Object.entries(byCluster).map(([cluster, items]) => ({
+    value: cluster,
+    label: cluster,
+    children: items.map(d => ({ value: `${cluster}/${d.database}`, label: d.database }))
+  }))
+})
+
+/** 选中的目标库 */
+const importPickedDb = computed(() => {
+  const val = importConnection.value
+  if (!val || !val.includes('/')) {
+    return null
+  }
+  const idx = val.indexOf('/')
+  const cluster = val.slice(0, idx)
+  const database = val.slice(idx + 1)
+  return targetDatabasesOf(importDs.value).find(d => d.cluster === cluster && d.database === database) ?? null
+})
+
+/** 目标库下已有表 */
+const importTables = computed(() => {
+  const db = importPickedDb.value
+  return db ? targetTablesOf(importDs.value, db.cluster, db.database) : []
+})
+
+/** 最终写入的表名 */
+const importTableName = computed(() => {
+  if (importTableMode.value === 'new') {
+    return importTable.value.trim()
+  }
+  return importTables.value.find(t => t.id === importTableId.value)?.tableName ?? ''
+})
+
+const importGatewayLabel = computed(() =>
+  importPickedDb.value ? `${importPickedDb.value.cluster}.${importPickedDb.value.database}` : ''
+)
+
+/** StreamLoad 写权限门禁(仅 Doris 需要) */
+const importGate = computed<StreamLoadGate>(() => {
+  const db = importPickedDb.value
+  if (!db) {
+    return { ok: true, account: '', accountKind: 'personal', reason: 'ok', note: '' }
+  }
+  return importStore.canStreamLoadTo(importDs.value, db.cluster, db.database)
+})
+
+/** 快速导入:仅写入已有表(前端写入无建表能力) */
+const canQuickImport = computed(
+  () =>
+    csvParsed.value &&
+    csvPreview.value.totalRows > 0 &&
+    !!importPickedDb.value &&
+    importTableMode.value === 'existing' &&
+    !!importTableName.value &&
+    !quickRunning.value &&
+    !regularSubmitting.value
+)
+
+const canRegularImport = computed(
+  () =>
+    csvParsed.value &&
+    csvPreview.value.totalRows > 0 &&
+    !!importPickedDb.value &&
+    !!importTableName.value &&
+    !quickRunning.value &&
+    !regularSubmitting.value &&
+    (importDs.value !== 'doris' || importGate.value.ok)
+)
+
+/** 预览表列 / 数据(取前 5 行) */
+const csvPreviewColumns = computed(() =>
+  csvPreview.value.columns.map(c => ({ title: c.name, dataIndex: String(c.index), width: 120 }))
+)
+const csvPreviewData = computed(() =>
+  csvPreview.value.sampleRows.slice(0, 5).map(row => {
+    const rec: Record<string, string> = {}
+    for (const c of csvPreview.value.columns) {
+      rec[String(c.index)] = row[c.index] ?? ''
+    }
+    return rec
+  })
+)
+
+/** 选库变化:重置并默认选中第一张表 */
+watch(importPickedDb, () => {
+  importTableId.value = importTables.value[0]?.id ?? ''
+})
+
+watch(importDs, () => {
+  importConnection.value = ''
+})
+
+/** 上传 CSV → 浏览器本地解析 */
+async function handleCsvUpload(option: { fileItem: any }) {
+  const file: File | undefined = option.fileItem?.file ?? option.fileItem?.originFile
+  if (!file) {
+    return { abort() {} }
+  }
+  const text = await file.text()
+  csvName.value = file.name
+  csvSize.value = file.size
+  const parsed = parseDelimitedText(text, ',', true)
+  csvPreview.value = parsed
+  csvParsed.value = parsed.columns.length > 0
+  quickStat.value = null
+  quickPercent.value = 0
+  if (!csvParsed.value) {
+    Message.warning('未解析到有效数据,请检查文件是否为逗号分隔的 CSV')
+    return { abort() {} }
+  }
+  Message.success(`解析完成:${parsed.columns.length} 列 · ${parsed.totalRows.toLocaleString()} 行`)
+  if (importTableMode.value === 'new' && !importTable.value) {
+    importTable.value = file.name.replace(/\.csv$/i, '').replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase()
+  }
+  return { abort() {} }
+}
+
+/** 快速导入:前端分批写入,不发 StreamLoad 请求、不生成任务 */
+function runQuickImport() {
+  if (!canQuickImport.value) {
+    return
+  }
+  const total = csvPreview.value.totalRows
+  const chunk = Math.max(Math.ceil(total / 20), 1)
+  const started = performance.now()
+  quickRunning.value = true
+  quickPercent.value = 0
+  quickStat.value = null
+  let written = 0
+  quickTimer = setInterval(() => {
+    written = Math.min(written + chunk, total)
+    quickPercent.value = Math.round((written / total) * 100)
+    if (written < total) {
+      return
+    }
+    if (quickTimer) {
+      clearInterval(quickTimer)
+    }
+    quickTimer = null
+    quickRunning.value = false
+    quickStat.value = { written: total, skipped: 0, total, costMs: Math.round(performance.now() - started) }
+    Message.success(`快速导入完成:${total.toLocaleString()} 行已写入 ${importGatewayLabel.value}(前端写入,未生成任务)`)
+  }, 80)
+}
+
+/** 常规导入:创建导入任务并立即执行;Doris 走 StreamLoad 分批提交 */
+function runRegularImport() {
+  if (!canRegularImport.value) {
+    return
+  }
+  const db = importPickedDb.value
+  if (!db) {
+    return
+  }
+  const gate = importGate.value
+  if (importDs.value === 'doris' && !gate.ok) {
+    Message.warning(gate.note || '当前库无可用的 StreamLoad 写入账号')
+    return
+  }
+  regularSubmitting.value = true
+  try {
+    const columns = csvPreview.value.columns.map(c => ({ ...c }))
+    const streamLoad: StreamLoadConfig | undefined =
+      importDs.value === 'doris'
+        ? {
+            feHost: feHostOf(db.cluster),
+            feHttpPort: STREAM_LOAD_FE_PORT,
+            account: gate.account,
+            accountKind: gate.accountKind,
+            format: 'csv',
+            columnSeparator: ',',
+            columnsHeader: buildColumnsHeader(columns),
+            labelPrefix: STREAM_LOAD_LABEL_PREFIX_DEFAULT,
+            label: buildBatchLabel({
+              prefix: STREAM_LOAD_LABEL_PREFIX_DEFAULT,
+              taskId: '{taskId}',
+              runSeq: 1,
+              batchIndex: 1
+            }),
+            rowsTotal: csvPreview.value.totalRows,
+            labelExactlyOnce: true,
+            strictMode: false,
+            maxFilterRatio: STREAM_LOAD_DEFAULT_FILTER_RATIO,
+            timeoutSec: STREAM_LOAD_DEFAULT_TIMEOUT_SEC,
+            batches: planBatchCount({ fileSize: csvSize.value, totalRows: csvPreview.value.totalRows })
+          }
+        : undefined
+    const input: CreateImportTaskInput = {
+      name: `导入·${csvName.value}`,
+      targetDatasource: importDs.value,
+      targetCluster: db.cluster,
+      targetDatabase: db.database,
+      tableMode: importTableMode.value,
+      targetTable: importTableName.value,
+      fileName: csvName.value,
+      fileSize: csvSize.value,
+      delimiter: ',',
+      delimiterLabel: delimiterLabelOf(','),
+      encoding: 'utf-8',
+      hasHeader: true,
+      columns,
+      writeMode: 'append',
+      skipErrorRows: true,
+      streamLoad,
+      note: '统一查询页唤起导入',
+      creator: '王运营',
+      draft: false
+    }
+    const rec = importStore.submit(input)
+    Message.success(
+      `已创建常规导入任务 ${rec.id},${importDs.value === 'doris' ? '正在按 StreamLoad 分批执行' : '正在执行'},可在「任务调度」查看进度`
+    )
+  } finally {
+    regularSubmitting.value = false
+  }
+}
+
+onBeforeUnmount(() => {
+  if (quickTimer) {
+    clearInterval(quickTimer)
+  }
+})
 
 /* ── 脚本目录树 ────────────────────── */
 const keyword = ref('')
@@ -479,7 +929,10 @@ function onTreeSelect(keys: (string | number)[]) {
   const key = String(keys[0])
   if (!key.startsWith('script:')) return
   const script = scriptStore.getById(key.slice(7))
-  if (script) editor.openScript(script)
+  if (script) {
+    sqlExpanded.value = true
+    editor.openScript(script)
+  }
 }
 
 /* ── 数据库导航树(F01) ────────────────────── */
@@ -539,6 +992,7 @@ function insertTableSql() {
   if (!selectedTable.value) return
   const tn = selectedTable.value.tableName
   const tpl = `SELECT *\nFROM   ${tn}\nWHERE  dt = '2026-09-01'\nLIMIT  100;`
+  sqlExpanded.value = true
   editor.patch(activeKey.value, { sql: tpl, dirty: true })
   Message.success(`已插入 ${tn} 查询模板`)
 }
@@ -873,6 +1327,126 @@ function doCreateTask() {
   display: flex;
   gap: 12px;
   align-items: stretch;
+}
+
+.uq-main__stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ── CSV 导入 ── */
+.uq-import {
+  border: 1px solid var(--color-border-2);
+  border-radius: 6px;
+  background: var(--color-bg-2);
+
+  &__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  &__title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  &__sub {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  &__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(340px, 1fr);
+    gap: 16px;
+  }
+
+  &__col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  &__drop {
+    padding: 18px 12px;
+    text-align: center;
+  }
+
+  &__drop-text {
+    margin: 6px 0 2px;
+    font-size: 13px;
+  }
+
+  &__hl {
+    color: rgb(var(--primary-6));
+  }
+
+  &__hint {
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  &__meta {
+    margin-top: 4px;
+  }
+
+  &__gate {
+    margin-bottom: 8px;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 4px 0 8px;
+  }
+
+  &__progress {
+    margin-top: 4px;
+  }
+
+  &__stat {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--color-text-2);
+  }
+}
+
+/* ── SQL 折叠条 ── */
+.uq-sql-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 6px;
+  background: var(--color-bg-2);
+  cursor: pointer;
+  user-select: none;
+
+  &:hover {
+    border-color: rgb(var(--primary-5));
+  }
+
+  &__title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  &__hint {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
 }
 
 .uq-main__editor {

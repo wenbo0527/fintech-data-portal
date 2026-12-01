@@ -158,12 +158,12 @@ const handleSearch = (value) => {
 }
 
 const handleCreate = () => {
-  router.push('/risk/accompany/create')
+  router.push('/accompany/create')
 }
 
 const handleViewResult = (record) => {
   router.push({
-    path: '/risk/accompany/result',
+    path: '/accompany/result',
     query: { planName: record.planName }
   })
 }

@@ -16,6 +16,7 @@ import {
   type MappingValidation,
 } from '../api/interfaceFieldMapping'
 import { useExternalDataStore } from '../stores/external-data'
+import { getStdTableColumns } from '../mock/stdTableSchema'
 
 /**
  * 分产品「API 接口字段 ↔ 标准落库字段」映射的共享状态与业务逻辑
@@ -61,6 +62,27 @@ export function useInterfaceFieldMapping(options: InterfaceMappingOptions) {
     const haystack = `${option?.value || ''} ${option?.label || ''} ${option?.comment || ''}`.toLowerCase()
     return haystack.includes(kw)
   }
+
+  /**
+   * 标准底表结构视图：以映射行的「标准落库字段」为锚点，带出底表字段名/注释/类型/必填，
+   * 同一行可直接编辑接口字段名与是否变量（直接改 row，保存时一并落盘）。
+   * 未匹配到标准字段的行仍保留，列名显示「—」，便于人工补映射。
+   */
+  const structureRows = computed(() => {
+    const stdMap = new Map(getStdTableColumns().map((c) => [c.column, c]))
+    return rows.value.map((row) => {
+      const col = stdMap.get(row.stdField)
+      return {
+        row,
+        /** 字段名称（底表注释） */
+        fieldName: col?.comment || '—',
+        /** 列名 */
+        column: row.stdField === NON_STD_FIELD ? 'extraParam（透传）' : (row.stdField || '—'),
+        type: col?.type || '—',
+        required: col?.required ?? false,
+      }
+    })
+  })
 
   /** 校验结果 */
   const validation = computed<MappingValidation>(() => validateProductMapping(rows.value))
@@ -134,13 +156,13 @@ export function useInterfaceFieldMapping(options: InterfaceMappingOptions) {
   const generateFromArchive = () => {
     const fields = fetchArchiveApiFields(unref(options.productCode))
     if (!fields.length) { Message.warning('档案暂无接口出参字段，请直接上传映射表或手工新增'); return }
-    rows.value = fields.map((name) => ({ apiField: name, stdField: '' }))
+    rows.value = fields.map((name) => ({ apiField: name, stdField: '', isVariable: false }))
     applyAutoCollision(false)
     Message.success(`已按档案接口出参生成 ${rows.value.length} 行，未匹配的字段可点「重新自动碰撞」或人工选择`)
   }
 
   /** 新增一行 */
-  const addRow = () => { rows.value.push({ apiField: '', stdField: '' }) }
+  const addRow = () => { rows.value.push({ apiField: '', stdField: '', isVariable: false }) }
 
   /** 删除一行 */
   const removeRow = (index: number) => { rows.value.splice(index, 1) }
@@ -191,6 +213,7 @@ export function useInterfaceFieldMapping(options: InterfaceMappingOptions) {
     loading,
     saving,
     rows,
+    structureRows,
     stdFieldOptions,
     filterStdOption,
     stdFieldComment,

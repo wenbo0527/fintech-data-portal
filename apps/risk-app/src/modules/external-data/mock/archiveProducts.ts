@@ -227,6 +227,9 @@ export interface ArchiveProduct {
   /** 接口编号（非必填，先签协议后引入时为空 → 界面显示「待补充」） */
   interfaceNo?: string
   interfaceName?: string
+  /** 接口地址与请求方式（人工维护，优先于 techProfileOf 派生值） */
+  apiUrl?: string
+  requestMethod?: string
   /**
    * 落库目标表 —— 唯一权威字段。
    * 改造前这里是 bottomTable / dbTable / tableName 三个同值字段，
@@ -234,6 +237,12 @@ export interface ArchiveProduct {
    * （命名与 mock/interfaceFieldMapping.ts 的 targetTable 对齐）。
    */
   targetTable?: string
+  /** 外数宽表库名：与数据标准表一致，地址由「库名 + 表名」两段组成 */
+  wideTableDatabase?: string
+  /** 外数宽表表名：与数据标准表一致，支持从 Hive 表字典选择或手工录入 */
+  wideTableName?: string
+  /** @deprecated 旧版地址自由文本；读取时按库.表拆分到上面两段，保存时由两段拼回兼容值 */
+  wideTableUrl?: string
   /** 调用样本表（与元数据模块同源，不落库表混用） */
   sampleTable?: string
   /**
@@ -770,16 +779,21 @@ export function resetArchiveProducts() {
 }
 
 /**
- * 由业务事件推导「应处于的状态」——需求文档 R129 要求六大状态由事件写入、不开放人工任意改。
- * 本函数只负责「技术档案是否齐备」这一段可静态判定的规则，
- * 引入中→待评估→已上线等跨模块事件（评估结论、上线审批）后续接同一入口扩展。
- * @returns 若产品当前状态与技术档案齐备度矛盾，返回应切换的状态；否则返回 undefined
+ * 由技术档案齐备度推导「应处于的状态」（注册外数弹窗与详情页编辑共用同一规则）：
+ *   - 接口信息 + 标准化外数底表均已配置 → 已上线
+ *   - 仅配置其中一项                   → 待完善技术档案
+ *   - 两项均未配置                     → 引入中
+ * 待评估 / 已归档由评估结论、归档等跨模块业务事件写入，技术档案齐备度不再回写这两档。
+ * @returns 若产品当前状态与齐备度矛盾，返回应切换的状态；否则返回 undefined
  */
 export function deriveTechProfileStatus(p: ArchiveProduct): ArchiveStatus | undefined {
-  // 非批量/回溯型没有落库环节，不参与「待完善技术档案」判定
-  if (!isPersistedType(p.externalDataType)) return undefined
-  const complete = Boolean(p.interfaceNo) && Boolean(p.mappingConfigured) && Boolean(p.targetTable)
-  if (p.status === 'pending_tech_profile' && complete) return 'online'
-  if (p.status === 'online' && !complete) return 'pending_tech_profile'
-  return undefined
+  if (p.status === 'pending_evaluation' || p.status === 'archived') return undefined
+  const hasInterface = hasInterfaceConfigured(p)
+  const hasTable = hasTargetTable(p)
+  const target: ArchiveStatus = hasInterface && hasTable
+    ? 'online'
+    : hasInterface || hasTable
+      ? 'pending_tech_profile'
+      : 'importing'
+  return target === p.status ? undefined : target
 }

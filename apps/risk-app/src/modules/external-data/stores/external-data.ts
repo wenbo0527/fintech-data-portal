@@ -219,6 +219,8 @@ export const useExternalDataStore = defineStore('externalData', {
             name: p.name ? `${p.name}-服务` : `外数服务-${idx + 1}`,
             serviceType: types[idx % types.length],
             relatedProduct: p.name || `外数产品-${idx + 1}`,
+            // 稳定锚点：展示名可能改，productCode/id 才是与外数档案的关联键
+            relatedProductId: p.productCode || p.id || '',
             description: p.description || '自动生成的服务描述',
             status: statuses[idx % statuses.length],
             creator: creators[idx % creators.length],
@@ -230,7 +232,7 @@ export const useExternalDataStore = defineStore('externalData', {
         this.error = e?.message ?? '获取服务列表失败'
       }
     },
-    async createService(payload: { name: string; serviceType?: string; description?: string; relatedProduct?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[] }) {
+    async createService(payload: { name: string; serviceType?: string; description?: string; relatedProduct?: string; relatedProductId?: string; relatedProductIds?: string[]; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[] }) {
       this.error = null
       try {
         const id = Date.now().toString()
@@ -239,6 +241,8 @@ export const useExternalDataStore = defineStore('externalData', {
           name: payload.name,
           serviceType: payload.serviceType || '在线批量调用',
           relatedProduct: payload.relatedProduct || '',
+          relatedProductId: payload.relatedProductId || '',
+          relatedProductIds: payload.relatedProductIds || [],
           description: payload.description || '',
           status: 'draft',
           creator: '当前用户',
@@ -264,7 +268,7 @@ export const useExternalDataStore = defineStore('externalData', {
         return false
       }
     },
-    async updateService(id: string, payload: Partial<{ name: string; serviceType?: string; description?: string; relatedProduct?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; status?: string; currentStage?: string; stages?: any[] }>) {
+    async updateService(id: string, payload: Partial<{ name: string; serviceType?: string; description?: string; relatedProduct?: string; relatedProductId?: string; relatedProductIds?: string[]; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; status?: string; currentStage?: string; stages?: any[] }>) {
       this.error = null
       try {
         const idx = (this.services || []).findIndex((x: any) => String(x.id) === String(id))

@@ -1499,7 +1499,15 @@ const goTaskList = () => {
 /** 落库完成后去特征字典登记新特征：带着落库表名过去，台账侧直接弹注册抽屉（多表先带入第一张） */
 const goLedgerRegister = () => {
   successVisible.value = false
-  router.push({ path: '/variable-management', query: { action: 'register_from_external', table: hiveTables.value[0] ?? '' } })
+  router.push({
+    path: '/variable-management',
+    query: {
+      action: 'register_from_external',
+      table: hiveTables.value[0] ?? '',
+      archiveId: currentProduct.value?.productCode || '',
+      interfaceNo: currentProduct.value?.interfaceNo || ''
+    }
+  })
 }
 
 onMounted(async () => {

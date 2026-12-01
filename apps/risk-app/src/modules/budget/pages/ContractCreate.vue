@@ -907,8 +907,9 @@ const submit = async () => {
     endDate: new Date(Date.now() + 180*86400000).toISOString(),
     // PRD I02: 合同失效日期（仅信息展示）
     expireDate: form.expireDate ? new Date(form.expireDate).toISOString() : undefined,
-    // PRD I03: 合同中外数名称
+    // PRD I03: 合同中外数名称 + 显式外数档案 ID（不再只靠两轴现算）
     externalProductNames: { ...form.externalProductNames },
+    externalProductIds: selectedExternalIds.value.map((id) => String(id)),
     status: 'active' as const,
     frameworkId: form.contractType === 'supplement' ? (form.frameworkIds?.[0] ?? null) : null,
     supplementIds: form.contractType === 'framework' ? (form.supplementIds || []) : []

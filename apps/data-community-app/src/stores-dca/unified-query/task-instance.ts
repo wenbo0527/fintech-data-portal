@@ -60,6 +60,8 @@ export interface TaskInstance {
     /** 调度实例 */
     durationLabel?: string
     rowCount?: number
+    /** 导入实例:写入链路(StreamLoad / 直写) */
+    loadMode?: 'stream_load' | 'direct'
   }
 }
 
@@ -327,7 +329,8 @@ export const useTaskInstanceStore = defineStore('taskInstance', () => {
           sourceTable: r.fileName,
           targetTable: `${r.targetDatabase}.${r.targetTable}`,
           rowsCopied: r.rowsWritten,
-          direction: r.delimiterLabel
+          direction: r.delimiterLabel,
+          loadMode: r.loadMode
         }
       })
     }

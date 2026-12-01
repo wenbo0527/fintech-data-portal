@@ -783,6 +783,7 @@
       :source="registerDrawerSource"
       :mode="registerDrawerMode"
       :edit-data="registerDrawerEditData"
+      :external-refs="registerDrawerExternalRefs"
       @submit="handleRegisterSubmit"
       @save-draft="handleRegisterSaveDraft"
     />
@@ -851,8 +852,17 @@ const handleDerivationAction = () => {
   if (route.query.action === 'register_from_external' && !derivationActionHandled) {
     derivationActionHandled = true
     nextTick(() => {
-      openRegisterDrawer({ mode: 'create', source: 'ledger' })
-      Message.info(`带着外数表「${route.query.table || '—'}」登记新特征：来源选「外数」即可与落库表关联`)
+      openRegisterDrawer({
+        mode: 'create',
+        source: 'ledger',
+        externalRefs: {
+          tableName: String(route.query.table || ''),
+          archiveId: String(route.query.archiveId || ''),
+          interfaceNo: String(route.query.interfaceNo || ''),
+          evaluationId: route.query.evaluationId ? String(route.query.evaluationId) : undefined
+        }
+      })
+      Message.info(`带着外数表「${route.query.table || '—'}」登记新特征：档案 / 接口 / 评估锚点已自动带入`)
       nextTick(() => {
         router.replace({ path: route.path, query: {} })
       })
@@ -1910,6 +1920,8 @@ const registerDrawerSource = ref('ledger')
 const registerDrawerMode = ref('create')
 // 编辑模式下被修改的特征记录
 const registerDrawerEditData = ref(null)
+// 外数入口携带的跨域锚点
+const registerDrawerExternalRefs = ref({})
 
 /**
  * 统一打开注册/编辑抽屉
@@ -1920,6 +1932,7 @@ function openRegisterDrawer(opts = {}) {
   registerDrawerEditData.value = opts.editData || null
   registerDrawerRequirementData.value = opts.requirementData ?? null
   registerDrawerSource.value = opts.source || 'ledger'
+  registerDrawerExternalRefs.value = opts.externalRefs || {}
   registerDrawerVisible.value = true
 }
 

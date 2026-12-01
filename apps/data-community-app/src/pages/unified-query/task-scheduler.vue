@@ -318,6 +318,24 @@
           <a-descriptions-item v-else label="错误行处理">
             新建表 · 首次全量写入 · {{ importDetailRecord.skipErrorRows ? '跳过错误行' : '遇错即止' }}
           </a-descriptions-item>
+          <a-descriptions-item label="写入链路">
+            <a-tag v-if="importDetailRecord.loadMode === 'stream_load'" size="small" color="arcoblue">StreamLoad</a-tag>
+            <a-tag v-else size="small" color="gray">直写</a-tag>
+            <span v-if="importDetailRecord.streamLoad" class="text-gray" style="margin-left: 8px">
+              {{ importDetailRecord.streamLoad.account }}
+            </span>
+          </a-descriptions-item>
+          <template v-if="importDetailRecord.loadMode === 'stream_load' && importDetailRecord.streamLoad">
+            <a-descriptions-item label="StreamLoad 参数">
+              strict_mode={{ importDetailRecord.streamLoad.strictMode ? 'true' : 'false' }} ·
+              filter={{ importDetailRecord.streamLoad.maxFilterRatio }} ·
+              timeout={{ importDetailRecord.streamLoad.timeoutSec }}s
+            </a-descriptions-item>
+            <a-descriptions-item label="分批 / label" :span="2">
+              {{ importDetailRecord.latestBatches?.length ?? importDetailRecord.streamLoad.batches }} 批 ·
+              <code>{{ importDetailRecord.latestBatches?.[0]?.label ?? importDetailRecord.streamLoad.label }}</code>
+            </a-descriptions-item>
+          </template>
         </a-descriptions>
 
         <div style="margin-top: 16px">
@@ -360,6 +378,17 @@
             </template>
           </a-table>
         </div>
+
+        <!-- StreamLoad 回放:最近一次 run 的请求快照 + 每批 FE 响应 -->
+        <div v-if="importSlReplay" style="margin-top: 16px">
+          <div class="block-title">最近一次 StreamLoad 请求与 FE 响应</div>
+          <StreamLoadPanel
+            :request="importSlReplay.request"
+            :config="importSlReplay.config"
+            :batches="importSlReplay.batches"
+            lead="以下为本次 run 的快照回放:保留当时的分隔符、columns 头与 label;password 以占位符展示。"
+          />
+        </div>
       </template>
     </a-drawer>
   </PageContainer>
@@ -378,6 +407,7 @@ import { Message } from '@arco-design/web-vue'
 import PageContainer from '@/components-dca/common/PageContainer.vue'
 import PageHeader from '@/components-dca/common/PageHeader.vue'
 import DetailDrawer from '@/components-dca/unified-query/DetailDrawer.vue'
+import StreamLoadPanel from '@/components-dca/service/StreamLoadPanel.vue'
 import { useUqTaskStore } from '@/stores-dca/unified-query/task'
 import { useSyncTaskStore } from '@/stores-dca/management/sync-task'
 import { useImportTaskStore } from '@/stores-dca/management/import-task'
@@ -463,6 +493,13 @@ function openImportDetail(row: TaskSummary) {
 const importDetailRuns = computed(() => {
   const t = importDetailRecord.value
   return t ? importStore.getRunsByTaskId(t.id) : []
+})
+
+/** 最近一次 StreamLoad 快照(仅 Doris 链路且已有请求时非空) */
+const importSlReplay = computed(() => {
+  const rec = importDetailRecord.value
+  if (!rec || rec.loadMode !== 'stream_load' || !rec.latestRequest || !rec.streamLoad) return null
+  return { request: rec.latestRequest, config: rec.streamLoad, batches: rec.latestBatches }
 })
 
 /** 导入失败任务:重跑 */

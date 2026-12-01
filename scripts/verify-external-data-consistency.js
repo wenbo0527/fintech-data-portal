@@ -29,6 +29,7 @@
  *   G15 用户旅程出口：血缘/监控/陪跑/评估单号/服务完成/合同回查/接口锚点的关键跳转不得回归
  *   G16 外数范围：人行征信链路已从机构/接口/文件/落库表全部下线，不得回流
  *   G17 外数宽表地址：与数据标准表一致，必须由库名+表名两段组成
+ *   G18 必选字段 sample_tag：默认空、可选「通反样本」，并随落库批次留档
  */
 
 const fs = require('fs')
@@ -654,6 +655,28 @@ function checkWideTableAddressShape () {
   else { ok.push('G17 外数宽表地址与数据标准表一致，由库名+表名两段组成') }
 }
 
+/* ------------------------------------------------------------------ G18 必选字段 sample_tag */
+function checkRequiredSampleTag () {
+  const pageSrc = readModuleFile('modules/external-data/pages/BacktrackPersist.vue')
+  const composableSrc = readModuleFile('modules/external-data/composables/useBacktrackPersist.ts')
+  const recordSrc = readModuleFile('modules/external-data/mock/backtrackPersist.ts')
+  const bad = []
+
+  const requiredIdx = pageSrc.indexOf('必选字段映射（')
+  const tagIdx = pageSrc.indexOf('sample_tag')
+  const csvIdx = pageSrc.indexOf('title="CSV 列名"')
+  if (requiredIdx < 0 || tagIdx < 0 || csvIdx < 0 || !(requiredIdx < tagIdx && tagIdx < csvIdx)) {
+    bad.push('sample_tag 不在必选字段区域内')
+  }
+  if (!/label: '通反样本'/.test(composableSrc) || !/value: ''/.test(composableSrc)) { bad.push('sample_tag 枚举缺少默认值或通反样本') }
+  if (!/const sampleTag = ref\(''\)/.test(composableSrc) || !/sampleTag:\s*sampleTag\.value \|\| undefined/.test(composableSrc)) { bad.push('独立 sample_tag 未写入落库记录') }
+  if (!/sampleTag\?: string/.test(recordSrc)) { bad.push('落库记录类型缺少 sampleTag') }
+  if (!/v-model="sampleTag"/.test(pageSrc)) { bad.push('sample_tag 未绑定独立下拉') }
+
+  if (bad.length) { fail.push(`G18 必选字段 sample_tag 链路不完整：${bad.join('；')}`) }
+  else { ok.push('G18 必选字段 sample_tag 默认空、可选通反样本并随批次留档') }
+}
+
 /* ------------------------------------------------------------------ 输出 */
 function main () {
   const jsonMode = process.argv.includes('--json')
@@ -672,6 +695,7 @@ function main () {
   checkJourneyExits()
   checkPersonalCreditScope()
   checkWideTableAddressShape()
+  checkRequiredSampleTag()
 
   if (jsonMode) {
     console.log(JSON.stringify({ fail, warn, ok }, null, 2))

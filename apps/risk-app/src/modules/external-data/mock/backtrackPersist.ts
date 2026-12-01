@@ -219,6 +219,8 @@ export interface PersistRecord {
     inheritedFieldCount?: number
     /** 密文类必选字段声明的实际加密方式（未声明的字段不入列） */
     requiredCiphers?: RequiredCipherEntry[]
+    /** 独立字段 sample_tag 的枚举值（默认空不写入） */
+    sampleTag?: string
   }
   /** 存储信息 */
   storageInfo: {

@@ -519,7 +519,7 @@
 
           <!-- R32：强制绑定 cert_no + create_time + mobile；密文列还要声明厂商实际加密方式 -->
           <a-alert v-if="!isCustomProduct" :type="requiredAllPassed ? 'success' : 'warning'" style="margin-bottom: 12px">
-            <template #title>必选字段映射（{{ activeRequiredFieldMatch.length }} 项）</template>
+            <template #title>必选字段映射（{{ activeRequiredFieldMatch.length + 1 }} 项）</template>
             <div class="required-mapping-list">
               <div v-for="r in requiredMappingStatus" :key="r.std" class="required-mapping-item">
                 <div class="required-mapping-label">
@@ -555,9 +555,26 @@
                 </div>
                 <div v-else-if="r.cipher && !r.algoOk" class="required-mapping-error">请选择 {{ r.std }} 的实际加密方式</div>
               </div>
+              <!-- 独立字段 sample_tag：与 cert_no / create_time 并列，值来自枚举而非 CSV 列 -->
+              <div class="required-mapping-item">
+                <div class="required-mapping-label">
+                  <b>sample_tag</b>
+                  <span class="required-mapping-stddesc">样本标签（枚举值）</span>
+                </div>
+                <div class="required-mapping-fields">
+                  <a-select
+                    v-model="sampleTag"
+                    size="small"
+                    placeholder="不填（默认）"
+                    style="width: 160px"
+                  >
+                    <a-option v-for="opt in SAMPLE_TAG_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</a-option>
+                  </a-select>
+                </div>
+              </div>
             </div>
             <div class="table-tip">
-              标准字段固定，下拉选文件中等同的出参字段；密文列需声明厂商实际加密方式，入库统一转为 {{ STD_CIPHER_STORAGE }} 写入标准列，未完成无法进入下一步。
+              标准字段固定，下拉选文件中等同的出参字段；sample_tag 为独立枚举字段，默认空、可选「通反样本」；密文列需声明厂商实际加密方式，入库统一转为 {{ STD_CIPHER_STORAGE }} 写入标准列，未完成无法进入下一步。
             </div>
           </a-alert>
 
@@ -1023,6 +1040,10 @@
           </a-space>
           <span v-else class="table-tip" style="margin-top: 0">本批次未登记密文类必选字段的加密方式</span>
         </a-descriptions-item>
+        <a-descriptions-item label="sample_tag">
+          <a-tag v-if="persistRecord.mappingInfo.sampleTag" size="small" color="cyan">{{ persistRecord.mappingInfo.sampleTag }}</a-tag>
+          <span v-else class="table-tip" style="margin-top: 0">未选择（默认空）</span>
+        </a-descriptions-item>
         <a-descriptions-item label="Hive 目标表" :span="2">
           <a-space wrap :size="4">
             <a-tag v-for="t in persistRecord.storageInfo.hiveTables" :key="t" size="small" color="arcoblue">{{ t }}</a-tag>
@@ -1141,6 +1162,7 @@ const {
   REQUIRED_FIELD_MATCH, activeRequiredFieldMatch, requiredSourceSelection, catalogSourceFields, sourceFieldComment,
   requiredMappingStatus, requiredAllPassed, requiredPassedCount,
   cipherAlgorithmOptions, setRequiredCipher,
+  SAMPLE_TAG_OPTIONS, sampleTag,
   loadProducts, onMappingProductChange, onRequiredSourceChange,
   rematchFields, setMappingTarget,
   mappedCount, nonStdCount, nonStdFieldNames, inheritedCount,

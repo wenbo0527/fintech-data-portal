@@ -353,8 +353,10 @@ import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import { IconPlus } from '@arco-design/web-vue/es/icon'
+import { useExternalDataStore } from '../stores'
 
 const router = useRouter()
+const store = useExternalDataStore()
 const currentStep = ref(0)
 const submitting = ref(false)
 const successVisible = ref(false)
@@ -553,6 +555,24 @@ const prevStep = () => {
   currentStep.value--
 }
 
+/** 提交成功后落一条服务记录，供外数档案「服务记录」回看 */
+const recordService = (sampleCount: number) => {
+  void store.createService({
+    name: `${step1Form.product || '外数在线调用'}-在线调用`,
+    serviceType: '外数线上调用服务申请',
+    description: step1Form.description || `在线调用申请：${step1Form.product || '外数产品'}${step1Form.cycleRange?.length ? `，周期 ${step1Form.cycleRange.join(' ~ ')}` : ''}`,
+    relatedProduct: step1Form.product,
+    sampleCount,
+    status: 'approving',
+    applyData: {
+      sampleTable: step2Form.sampleTable,
+      bindings: step3Form.bindings,
+      totalCount: step1Form.totalCount,
+    },
+    currentStage: 'approval',
+  })
+}
+
 const submitApplication = () => {
   if (isSimplifiedFlow.value) {
     submitting.value = true
@@ -563,6 +583,7 @@ const submitApplication = () => {
         customerCount: existingApplication.value?.sample_customer_count ?? 0,
         dedupCount: existingApplication.value?.sample_dedup_count ?? 0
       }
+      recordService(computedResult.value.customerCount)
       successVisible.value = true
     }, 1500)
     return
@@ -577,6 +598,7 @@ const submitApplication = () => {
   submitting.value = true
   setTimeout(() => {
     submitting.value = false
+    recordService(Number(step1Form.totalCount) || existingApplication.value?.sample_customer_count || 35000)
     successVisible.value = true
   }, 1500)
 }

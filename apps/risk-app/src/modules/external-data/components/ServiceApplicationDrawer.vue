@@ -496,6 +496,8 @@ const submitApproval = async () => {
     serviceType: props.initialServiceType || (basicForm.callMethod === 'online' ? '在线批量调用' : '外数离线回溯申请'),
     relatedProduct: basicForm.relatedProduct,
     relatedProductId: basicForm.relatedProductId,
+    // 申请原因作为档案「服务记录」的申请说明回显
+    description: approvalForm.reason,
     applyData: {
       basic: basicForm,
       sample: sampleForm,

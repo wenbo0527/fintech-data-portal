@@ -18,7 +18,7 @@
         <a-tab-pane key="compare" title="③ 结果对照">
           <CompareResult v-if="tab === 'compare'" />
         </a-tab-pane>
-        <a-tab-pane key="admin" title="④ 关系维护">
+        <a-tab-pane key="admin" title="④ 实体与关系维护">
           <RelationAdmin v-if="tab === 'admin'" />
         </a-tab-pane>
       </a-tabs>

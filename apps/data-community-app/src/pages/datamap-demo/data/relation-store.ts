@@ -49,6 +49,12 @@ export function removeRelation (id: string) {
   persist()
 }
 
+/** 删除实体时联动清掉挂在它上面的关系，避免图里出现悬空边 */
+export function removeRelationsOfEntity (entityId: string) {
+  relations.value = relations.value.filter(r => r.src !== entityId && r.dst !== entityId)
+  persist()
+}
+
 export function resetRelations () {
   relations.value = BASE.map(r => ({ ...r }))
   persist()
@@ -65,22 +71,21 @@ export interface RelationCandidate {
   sourceText: string
 }
 
-const NAME_TO_CODE = new Map(deriveEntities().map(e => [e.name, e.id]))
-
 /**
  * 候选关系：来自实体自带的 coreRelations（业务侧已声明过的关系清单），
  * 与当前 relations 求差集。不新增任何编造的关系，只是把「已声明但未建边」的补上。
+ * 名称→编码每次现算，实体维护改名/新增后候选仍准确。
  */
 export function relationCandidates (): RelationCandidate[] {
-  const entities = BusinessConceptStore.getEntities()
+  const nameToCode = new Map(deriveEntities().map(e => [e.name, e.id]))
   const existing = new Set(
     relations.value.map(r => [r.src, r.dst].sort().join('|'))
   )
   const out: RelationCandidate[] = []
   const seen = new Set<string>()
-  for (const e of entities) {
+  for (const e of BusinessConceptStore.getEntities()) {
     for (const name of e.coreRelations) {
-      const other = NAME_TO_CODE.get(name)
+      const other = nameToCode.get(name)
       if (!other || other === e.code) {continue}
       const key = [e.code, other].sort().join('|')
       if (existing.has(key) || seen.has(key)) {continue}
@@ -96,7 +101,7 @@ export function relationCandidates (): RelationCandidate[] {
   return out
 }
 
-export function pairExists (src: string, dst: string) {
+export function pairExists (src: string, dst: string, excludeId?: string) {
   const key = [src, dst].sort().join('|')
-  return relations.value.some(r => [r.src, r.dst].sort().join('|') === key)
+  return relations.value.some(r => r.id !== excludeId && [r.src, r.dst].sort().join('|') === key)
 }

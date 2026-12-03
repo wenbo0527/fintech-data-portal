@@ -270,10 +270,10 @@ import {
   TIER_LABELS, TIER_COLORS, type DemoEntity, type DemoTable, type DemoView, type DemoRelationType
 } from '../data/derive'
 
-const entities = deriveEntities()
+const entities = computed(() => deriveEntities())
 const relations = computed(() => relationState.value)
 const tables = deriveTables()
-const stages = deriveStages()
+const stages = computed(() => deriveStages())
 
 const VIEW_KEYS: DemoView[] = ['biz', 'risk', 'market', 'tech']
 const VIEW_OPTIONS: DemoView[] = ['all', ...VIEW_KEYS]
@@ -286,7 +286,7 @@ const rankdir = ref<'TB' | 'LR'>('TB')
 const view = ref<DemoView>('all')
 const level = ref<'stage' | 'entity'>('stage')
 const activeStageId = ref<string | null>(null)
-const activeStageName = computed(() => stages.find(s => s.id === activeStageId.value)?.name ?? '')
+const activeStageName = computed(() => stages.value.find(s => s.id === activeStageId.value)?.name ?? '')
 const levelModel = computed({
   get: () => level.value,
   set: (v: string) => {
@@ -326,7 +326,7 @@ function scopeLabel (matched: number, total: number) {
 }
 
 const stageGraph = computed(() => {
-  const nodes = stages.map(s => {
+  const nodes = stages.value.map(s => {
     const ents = entitiesOfStage(s.id)
     const all = ents.flatMap(e => tablesOfEntity(e.id, tables))
     const kept = filterActive.value ? all.filter(passes) : all
@@ -363,7 +363,7 @@ const stageGraph = computed(() => {
   return { nodes, edges }
 })
 
-const scopeEntities = computed(() => activeStageId.value ? entitiesOfStage(activeStageId.value) : entities)
+const scopeEntities = computed(() => activeStageId.value ? entitiesOfStage(activeStageId.value) : entities.value)
 
 const entityGraph = computed(() => {
   const inScope = new Set(scopeEntities.value.map(e => e.id))
@@ -469,7 +469,7 @@ function onNodeClick (id: string) {
     closeDrawer()
     return
   }
-  activeEntity.value = entities.find(e => e.id === id) ?? null
+  activeEntity.value = entities.value.find(e => e.id === id) ?? null
   activeTable.value = null
   drawerVisible.value = true
 }

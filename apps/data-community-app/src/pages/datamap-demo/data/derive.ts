@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { BusinessConceptStore } from '@mock-shared/business-concept-store'
 import { TableCatalogStore, type LogicalTable } from '@/mock-dca/shared/table-catalog-store'
 import {
@@ -192,8 +193,8 @@ const ENTITY_CODES: Record<string, string> = {
   ENT008: 'POSTLOAN.RECORD'
 }
 
-export function deriveEntities (): DemoEntity[] {
-  return BusinessConceptStore.getEntities().map((e, i) => ({
+function baseEntities (): DemoEntity[] {
+  return BusinessConceptStore.getEntities().map((e, i): DemoEntity => ({
     id: e.code,
     name: e.name,
     kind: /申请|记录|计划/.test(e.name) ? 'event' : 'entity',
@@ -206,6 +207,92 @@ export function deriveEntities (): DemoEntity[] {
     manageStatus: 'active',
     alias: ENTITY_ALIASES[e.code]
   })).concat(EXTRA_ENTITIES).sort((a, b) => a.order - b.order)
+}
+
+const ENTITY_STORAGE_KEY = 'dca-datamap-demo-entities'
+const BASE_ENTITIES = baseEntities()
+
+function loadEntities (): DemoEntity[] | null {
+  try {
+    const raw = localStorage.getItem(ENTITY_STORAGE_KEY)
+    if (!raw) {return null}
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) && parsed.every(e => e && typeof e.id === 'string' && typeof e.name === 'string')
+      ? parsed
+      : null
+  } catch {
+    return null
+  }
+}
+
+function persistEntities () {
+  try {
+    localStorage.setItem(ENTITY_STORAGE_KEY, JSON.stringify(entities.value))
+  } catch {
+    // 无痕模式/配额不足时静默降级为仅内存
+  }
+}
+
+/** Demo 实体仓库：可增删改并落 localStorage；所有派生函数都从这里取数 */
+export const entities = ref<DemoEntity[]>(loadEntities() ?? BASE_ENTITIES.map(e => ({ ...e })))
+
+export function deriveEntities (): DemoEntity[] {
+  return entities.value
+}
+
+export function isEntityDirty () {
+  return entities.value.length !== BASE_ENTITIES.length ||
+    JSON.stringify(entities.value) !== JSON.stringify(BASE_ENTITIES)
+}
+
+export function entityExists (id: string) {
+  return entities.value.some(e => e.id === id)
+}
+
+export interface EntityInput {
+  name: string
+  kind: DemoEntity['kind']
+  domain: DemoEntity['domain']
+  stageId: string
+  description: string
+  entityCode?: string
+}
+
+export function addEntity (input: EntityInput) {
+  const id = `ENT-LOCAL-${Date.now().toString(36)}`
+  entities.value = [...entities.value, {
+    id,
+    name: input.name,
+    kind: input.kind,
+    domain: input.domain,
+    description: input.description,
+    order: Math.max(0, ...entities.value.map(e => e.order)) + 1,
+    stageId: input.stageId,
+    entityCode: input.entityCode || id,
+    registryStatus: 'draft',
+    manageStatus: 'active'
+  }]
+  persistEntities()
+  return id
+}
+
+export function updateEntity (id: string, patch: Partial<DemoEntity>) {
+  entities.value = entities.value.map(e => (e.id === id ? { ...e, ...patch, id } : e))
+  persistEntities()
+}
+
+export function removeEntity (id: string) {
+  entities.value = entities.value.filter(e => e.id !== id)
+  persistEntities()
+}
+
+export function resetEntities () {
+  entities.value = BASE_ENTITIES.map(e => ({ ...e }))
+  persistEntities()
+}
+
+export function exportedEntitiesJson () {
+  return JSON.stringify(entities.value, null, 2)
 }
 
 export function deriveRelations (): DemoRelation[] {
@@ -319,7 +406,7 @@ export function fieldsOfTable (name: string) {
 
 export function entityName (id: string | null): string {
   if (!id) {return '未归类'}
-  return BusinessConceptStore.getEntities().find(e => e.code === id)?.name ?? id
+  return entities.value.find(e => e.id === id)?.name ?? id
 }
 
 export const TIER_LABELS: Record<DemoTier, string> = {

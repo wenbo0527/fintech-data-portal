@@ -50,15 +50,16 @@
               <div class="public-item"><span class="label">默认值</span><span class="value mono">{{ headerPublic.defaultValue }}</span></div>
             </div>
             <div class="public-row">
-              <div class="public-item"><span class="label">来源类型</span><span class="value">{{ headerPublic.sourceType }}</span></div>
+              <div class="public-item"><span class="label">数据来源</span><span class="value">{{ headerPublic.dataOrigin }}</span></div>
+              <div class="public-item"><span class="label">来源子类</span><span class="value">{{ headerPublic.originSubType }}</span></div>
               <div class="public-item"><span class="label">特征粒度</span><span class="value">{{ headerPublic.featureGranularity }}</span></div>
               <div class="public-item"><span class="label">一级分类</span><span class="value">{{ headerPublic.categoryLevel1 }}</span></div>
-              <div class="public-item"><span class="label">二级分类</span><span class="value">{{ headerPublic.categoryLevel2 }}</span></div>
             </div>
             <div class="public-row">
+              <div class="public-item"><span class="label">二级分类</span><span class="value">{{ headerPublic.categoryLevel2 }}</span></div>
               <div class="public-item"><span class="label">需求提出人</span><span class="value">{{ headerPublic.proposer }}</span></div>
               <div class="public-item"><span class="label">创建人</span><span class="value">{{ headerPublic.creator }}</span></div>
-              <div class="public-item public-full"><span class="label">标签 / 维度</span>
+              <div class="public-item"><span class="label">标签 / 维度</span>
                 <span class="value tag-row">
                   <a-tag v-for="t in headerPublic.tagList" :key="'t'+t" color="arcoblue" size="mini">{{ t }}</a-tag>
                   <a-tag v-for="d in headerPublic.dimensionList" :key="'d'+d" color="green" size="mini">{{ d }}</a-tag>
@@ -90,7 +91,7 @@
             <template #icon><IconExperiment /></template>
             提交上线申请
           </a-button>
-          <!-- 编辑：API上线后禁止从特征字典发起变更 -->
+          <!-- 编辑：API上线后禁止从特征清单发起变更 -->
           <a-tooltip :content="getEditLockReason(variableData.midloanStatus || variableData.status)">
             <a-button type="primary" :disabled="!canEdit(variableData.midloanStatus || variableData.status)" @click="handleEdit">
               <template #icon><IconEdit /></template>
@@ -131,7 +132,7 @@
 
       <!-- ========== 合成 ID 兜底说明（评估文档 §9-Q3 方案 A）============ -->
       <a-alert v-if="isSynthetic" type="warning" :show-icon="true" style="margin-bottom: 16px">
-        <template #title>演示合成样本 · 不在特征字典内</template>
+        <template #title>演示合成样本 · 不在特征清单内</template>
         <div>
           {{ coverageNote }} 本页基础信息为跑批侧最小档案，因此不提供编辑、上下线与生命周期 Tab；
           效果数据与正式变量同口径。
@@ -206,34 +207,23 @@
 
             <a-divider style="margin: 16px 0" />
 
-            <!-- 模型回溯关联底表：月分区表 + 日分区表 -->
+            <!-- 回溯关联底表：模型回溯 / 策略回溯共用，月分区表 + 日分区表 + 关联策略规则 -->
             <div class="model-base-section">
-              <div class="model-base-title">模型回溯关联底表</div>
+              <div class="model-base-title">
+                回溯关联底表
+                <a-tag color="arcoblue" size="mini" style="margin-left: 8px">模型 / 策略共用</a-tag>
+              </div>
               <ParamGroup title="月分区表" title-border layout="inline" :columns="3" label-width="9em" :items="modelBaseMonthlyItems" />
               <a-divider style="margin: 12px 0" />
               <ParamGroup title="日分区表" title-border layout="inline" :columns="3" label-width="9em" :items="modelBaseDailyItems" />
-            </div>
-
-            <a-divider style="margin: 16px 0" />
-
-            <!-- 策略回溯关联底表：月分区表 + 日分区表 + 关联策略规则 -->
-            <div class="model-base-section">
-              <div class="model-base-title">
-                策略回溯关联底表
-                <a-tag color="orange" size="mini" style="margin-left: 8px">新增</a-tag>
-              </div>
-              <ParamGroup title="月分区表" title-border layout="inline" :columns="3" label-width="9em" :items="strategyBaseMonthlyItems" />
               <a-divider style="margin: 12px 0" />
-              <ParamGroup title="日分区表" title-border layout="inline" :columns="3" label-width="9em" :items="strategyBaseDailyItems" />
-              <a-divider style="margin: 12px 0" />
-              <!-- 关联策略规则 -->
               <div class="strategy-rules-row">
                 <span class="strategy-rules-label">关联策略规则</span>
                 <span class="strategy-rules-value">
-                  <a-tag v-for="rid in strategyBase.ruleIds" :key="rid" color="arcoblue" size="mini" style="cursor: pointer">
+                  <a-tag v-for="rid in strategyRuleIds" :key="rid" color="arcoblue" size="mini" style="cursor: pointer">
                     {{ rid }}
                   </a-tag>
-                  <span v-if="strategyBase.ruleIds.length === 0" class="param-empty">—</span>
+                  <span v-if="strategyRuleIds.length === 0" class="param-empty">—</span>
                 </span>
               </div>
             </div>
@@ -568,10 +558,10 @@
           </a-row>
         </a-card>
 
-        <!-- 模型回溯关联底表 -->
-        <a-card title="模型回溯关联底表" size="small" class="supp-block">
+        <!-- 回溯关联底表（模型回溯 / 策略回溯共用一套底表） -->
+        <a-card title="回溯关联底表" size="small" class="supp-block">
           <a-alert type="info" :show-icon="false" style="margin-bottom: 12px">
-            模型回溯使用的月/日分区底表，由离线模型分析回溯任务关联。非必填，可在回溯任务创建后补充。
+            模型回溯与策略回溯共用同一套月/日分区底表，关联策略规则为策略回溯独有信息。非必填，可在回溯任务创建后补充。
           </a-alert>
           <a-row :gutter="16">
             <a-col :span="12">
@@ -594,39 +584,10 @@
                 <a-input v-model="supplementTableForm.modelBase.dailyFieldName" placeholder="例如：big_txn_cnt_30d" allow-clear />
               </a-form-item>
             </a-col>
-          </a-row>
-        </a-card>
-
-        <!-- 策略回溯关联底表 -->
-        <a-card title="策略回溯关联底表" size="small" class="supp-block">
-          <a-alert type="info" :show-icon="false" style="margin-bottom: 12px">
-            策略回溯使用的月/日分区底表及关联策略规则。非必填，可在策略回溯分析任务创建后补充。
-          </a-alert>
-          <a-row :gutter="16">
-            <a-col :span="12">
-              <a-form-item label="月分区表名">
-                <a-input v-model="supplementTableForm.strategyBase.monthlyTableName" placeholder="例如：risk_dw.strategy_midloan_bigtxn_30d_m" allow-clear />
-              </a-form-item>
-            </a-col>
-            <a-col :span="12">
-              <a-form-item label="月分区字段">
-                <a-input v-model="supplementTableForm.strategyBase.monthlyFieldName" placeholder="例如：big_txn_cnt_30d" allow-clear />
-              </a-form-item>
-            </a-col>
-            <a-col :span="12">
-              <a-form-item label="日分区表名">
-                <a-input v-model="supplementTableForm.strategyBase.dailyTableName" placeholder="例如：risk_dw.strategy_midloan_bigtxn_30d_d" allow-clear />
-              </a-form-item>
-            </a-col>
-            <a-col :span="12">
-              <a-form-item label="日分区字段">
-                <a-input v-model="supplementTableForm.strategyBase.dailyFieldName" placeholder="例如：big_txn_cnt_30d" allow-clear />
-              </a-form-item>
-            </a-col>
             <a-col :span="24">
               <a-form-item label="关联策略规则ID">
                 <a-input-tag
-                  v-model="supplementTableForm.strategyBase.ruleIds"
+                  v-model="supplementTableForm.modelBase.ruleIds"
                   placeholder="输入策略规则ID后回车添加，例如 STR-RULE-0001"
                   allow-clear
                 />
@@ -807,6 +768,7 @@ import StatusStepFlow from '@/modules/variable-hub/components/risk-feature/Statu
 import StatusTimeline11 from '@/modules/variable-hub/components/risk-feature/StatusTimeline11.vue'
 import { allowedActionsByStatus, isRetryableFailedStatus, midloanStatusLabel, midloanStatusColor, getEditLockReason, getLockedFields, getPhaseByStatus, midloanStatusDataForm, getStatusCategory, canEdit } from '@/modules/variable-hub/constants/midloanStatusMap'
 import { listTypeLabel, listTypeColor } from '@/modules/variable-hub/constants/riskCategoryMap'
+import { resolveDataOrigin, dataOriginLabel, dataOriginSubLabel } from '@/modules/variable-hub/constants/dataSourceMap'
 import MidloanStateEngine, { SyncLogStore, OfflineRecordStore, StatusChangeStore } from '@/modules/variable-hub/mock/risk-feature/stateEngine'
 import DemoConsole from '@/modules/variable-hub/components/risk-feature/DemoConsole.vue'
 import UserContext, { PERMISSIONS } from '@/modules/variable-hub/mock/risk-feature/permissions'
@@ -952,6 +914,7 @@ const headerPublic = computed(() => {
   const v = variableData.value
   const p = profile.value
   const categoryLabel = sourceTypeLabel.value || '—'
+  const origin = resolveDataOrigin(v)
   const granularity = v.featureGranularity === 'identity_plus_product'
     ? '身份证号 + 产品号'
     : (v.featureGranularity === 'identity_only' ? '身份证号' : '—')
@@ -967,6 +930,9 @@ const headerPublic = computed(() => {
     fieldType: p.fieldType || v.fieldType || '—',
     defaultValue: (p.defaultValue ?? v.defaultValue ?? '') === '' ? '无' : (String(p.defaultValue ?? v.defaultValue)),
     sourceType: categoryLabel,
+    // 新枚举展示（存量特征按唯一映射表回译）
+    dataOrigin: dataOriginLabel(origin.dataOrigin) || '—',
+    originSubType: dataOriginSubLabel(origin.originSubType) || '—',
     featureGranularity: granularity,
     categoryLevel1: catL1,
     categoryLevel2: catL2,
@@ -1048,7 +1014,7 @@ const techLink = computed(() => {
   }
 })
 
-/** 模型特征底表（月分区表 + 日分区表） */
+/** 回溯关联底表（模型回溯 / 策略回溯共用，月/日分区表 + 关联策略规则） */
 const modelBase = computed(() => {
   const v = variableData.value
   return {
@@ -1057,21 +1023,13 @@ const modelBase = computed(() => {
     monthlyFieldName: v.modelBaseMonthlyFieldName || '—',
     /** 日分区表 */
     dailyTableName: v.modelBaseDailyTableName || '—',
-    dailyFieldName: v.modelBaseDailyFieldName || '—'
-  }
-})
-
-/** 策略回溯关联底表（月分区表 + 日分区表 + 关联规则） */
-const strategyBase = computed(() => {
-  const v = variableData.value
-  return {
-    monthlyTableName: v.strategyBacktrackMonthlyTableName || '—',
-    monthlyFieldName: v.strategyBacktrackMonthlyFieldName || '—',
-    dailyTableName: v.strategyBacktrackDailyTableName || '—',
-    dailyFieldName: v.strategyBacktrackDailyFieldName || '—',
+    dailyFieldName: v.modelBaseDailyFieldName || '—',
+    /** 策略回溯独有：关联策略规则 */
     ruleIds: v.strategyRuleIds || []
   }
 })
+
+const strategyRuleIds = computed(() => modelBase.value.ruleIds)
 
 /** 字段级映射关系（多来源表之间的字段对应关系） */
 const fieldMappings = computed(() => {
@@ -1090,7 +1048,7 @@ const featureUsage = computed(() => {
   // 策略规则引用
   if (v.strategyRuleIds && v.strategyRuleIds.length) {
     v.strategyRuleIds.forEach(rid => {
-      items.push({ type: '策略规则', detail: `策略规则 ${rid}`, source: '策略回溯关联底表' })
+      items.push({ type: '策略规则', detail: `策略规则 ${rid}`, source: '回溯关联底表' })
     })
   }
   // 决策引擎引用
@@ -1172,24 +1130,6 @@ const modelBaseDailyItems = computed(() => {
   return [
     { key: 'dailyTableName', label: '日分区表名称', value: m.dailyTableName, span: 2, nowrap: true, mono: true },
     { key: 'dailyFieldName', label: '对应字段', value: m.dailyFieldName, mono: true }
-  ]
-})
-
-/** 策略回溯关联底表 → 月分区表字段项 */
-const strategyBaseMonthlyItems = computed(() => {
-  const s = strategyBase.value
-  return [
-    { key: 'strMonthlyTableName', label: '月分区表名称', value: s.monthlyTableName, span: 2, nowrap: true, mono: true },
-    { key: 'strMonthlyFieldName', label: '对应字段', value: s.monthlyFieldName, mono: true }
-  ]
-})
-
-/** 策略回溯关联底表 → 日分区表字段项 */
-const strategyBaseDailyItems = computed(() => {
-  const s = strategyBase.value
-  return [
-    { key: 'strDailyTableName', label: '日分区表名称', value: s.dailyTableName, span: 2, nowrap: true, mono: true },
-    { key: 'strDailyFieldName', label: '对应字段', value: s.dailyFieldName, mono: true }
   ]
 })
 
@@ -1452,7 +1392,7 @@ const buildAnalysisReports = () => {
     id: 'var-eval-001',
     name: '特征质量指标摘要（台账派生）',
     type: '指标摘要',
-    source: '特征字典',
+    source: '特征清单',
     updatedAt: v?.updatedAt || '—',
     preview: {
       findings: [
@@ -1913,7 +1853,7 @@ const coverageNote = computed(() => effectStore.overview().coverageNote)
  * 返回列表：
  * 1) 带 ?from= 且历史里有上一页 → 后退，完整保留列表的页签 / 筛选 / 页码状态；
  * 2) 带 ?from= 但无历史（深链直达）→ 按来路跳转；
- * 3) 无 ?from= → 回特征字典。
+ * 3) 无 ?from= → 回特征清单。
  */
 const handleBackToList = () => {
   const from = String(route.query.from || '')
@@ -2367,15 +2307,8 @@ const supplementTableForm = reactive({
     partitionFields: [],
     updateFrequency: ''
   },
-  /** 模型回溯关联底表 */
+  /** 回溯关联底表（模型回溯 / 策略回溯共用） */
   modelBase: {
-    monthlyTableName: '',
-    monthlyFieldName: '',
-    dailyTableName: '',
-    dailyFieldName: ''
-  },
-  /** 策略回溯关联底表 */
-  strategyBase: {
     monthlyTableName: '',
     monthlyFieldName: '',
     dailyTableName: '',
@@ -2421,17 +2354,12 @@ function openSupplementTable() {
   supplementTableForm.hive.partitionFields = [...(h.partitionFields || [])]
   const freq = h.updateFrequency || v.updateFrequency || ''
   supplementTableForm.hive.updateFrequency = UPDATE_FREQUENCY_OPTIONS.includes(freq) ? freq : ''
-  // 模型回溯关联底表
+  // 回溯关联底表（模型回溯 / 策略回溯共用）
   supplementTableForm.modelBase.monthlyTableName = v.modelBaseMonthlyTableName || ''
   supplementTableForm.modelBase.monthlyFieldName = v.modelBaseMonthlyFieldName || ''
   supplementTableForm.modelBase.dailyTableName = v.modelBaseDailyTableName || ''
   supplementTableForm.modelBase.dailyFieldName = v.modelBaseDailyFieldName || ''
-  // 策略回溯关联底表
-  supplementTableForm.strategyBase.monthlyTableName = v.strategyBacktrackMonthlyTableName || ''
-  supplementTableForm.strategyBase.monthlyFieldName = v.strategyBacktrackMonthlyFieldName || ''
-  supplementTableForm.strategyBase.dailyTableName = v.strategyBacktrackDailyTableName || ''
-  supplementTableForm.strategyBase.dailyFieldName = v.strategyBacktrackDailyFieldName || ''
-  supplementTableForm.strategyBase.ruleIds = [...(v.strategyRuleIds || [])]
+  supplementTableForm.modelBase.ruleIds = [...(v.strategyRuleIds || [])]
   // 字段映射关系：深拷贝已登记的 fieldMappings
   supplementTableForm.fieldMappings = (h.fieldMappings || []).map(m => ({ ...m }))
   supplementTableVisible.value = true
@@ -2465,7 +2393,6 @@ function onSupplementTable() {
         updateFrequency: h.updateFrequency
       },
       modelBase: { ...supplementTableForm.modelBase },
-      strategyBase: { ...supplementTableForm.strategyBase },
       fieldMappings: supplementTableForm.fieldMappings
     })
     if (r.ok) {

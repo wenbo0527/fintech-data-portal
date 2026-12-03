@@ -1,4 +1,5 @@
 import type { VariableAssetMock, VariableCategory, VariableSourceRefs, VariableSourceType } from '@/modules/variable-hub/mock/variable-management/variables'
+import type { DataOrigin, DataOriginSubType } from '@/modules/variable-hub/constants/dataSourceMap'
 
 export interface VariableDraftSource {
   topicId?: string
@@ -59,8 +60,12 @@ export interface RegisterFormPayload {
   developer?: string
   /** 创建人（自动带入当前登录用户）*/
   creator?: string
-  /** 数据源类型（外数/征信/内数）*/
+  /** 数据源类型（外数/征信/内数，历史字段）*/
   sourceType?: VariableSourceType
+  /** 数据来源（外部数据 / 内部数据，非必填）*/
+  dataOrigin?: DataOrigin | ''
+  /** 来源子类（随数据来源联动，非必填）*/
+  originSubType?: DataOriginSubType | ''
   /** 数据底表名称（非必填，可暂空）*/
   dataTableName?: string
   /** 数仓任务ID（非必填）*/
@@ -232,6 +237,9 @@ function buildAssetFromPayload(
     createdAt: now,
     updatedAt: now,
     sourceType: payload.sourceType || 'internal',
+    // 新枚举按用户选择原样写入（非必填，不做默认赋值）
+    dataOrigin: payload.dataOrigin || '',
+    originSubType: payload.originSubType || '',
     category: payload.category || 'midloan_behavior',
     fieldType: payload.fieldType,
     businessLogic: payload.businessLogic,

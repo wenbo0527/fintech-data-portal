@@ -190,13 +190,30 @@
             </a-form-item>
           </a-col>
           <a-col :span="8">
-            <a-form-item label="数据源类型">
+            <a-form-item label="数据来源">
               <a-select
-                v-model="form.sourceType"
-                :options="SOURCE_TYPE_OPTIONS"
+                v-model="form.dataOrigin"
+                :options="DATA_ORIGIN_OPTIONS"
                 placeholder="请选择"
-                :disabled="isFieldLocked('sourceType')"
+                allow-clear
+                @change="onDataOriginChange"
               />
+            </a-form-item>
+          </a-col>
+        </a-row>
+        <a-row :gutter="16">
+          <a-col :span="8">
+            <a-form-item label="来源子类">
+              <a-select
+                v-model="form.originSubType"
+                :options="originSubOptions"
+                :placeholder="form.dataOrigin ? '请选择来源子类' : '请先选择数据来源'"
+                allow-clear
+                :disabled="!form.dataOrigin"
+              />
+              <template #extra>
+                <span style="color: var(--color-text-3); font-size: 12px;">来源子类随数据来源联动，切换数据来源后需重新选择</span>
+              </template>
             </a-form-item>
           </a-col>
         </a-row>
@@ -374,15 +391,20 @@ import {
   DATA_FRESHNESS_OPTIONS,
   L1_CATEGORY_OPTIONS,
   L1_L2_CATEGORY_MAP,
-  SOURCE_TYPE_OPTIONS,
   validateFeatureName,
   validateFeatureCnName,
   type RegisterFormPayload
 } from '@/modules/variable-hub/mock/variable-management/variable-draft-store'
 import { LIST_TYPES } from '@/modules/variable-hub/constants/riskCategoryMap'
+import {
+  DATA_ORIGIN_OPTIONS,
+  DATA_ORIGIN_SUB_OPTIONS,
+  dataOriginSubLabel,
+  resolveDataOrigin
+} from '@/modules/variable-hub/constants/dataSourceMap'
 import { canEditField, getEditLockReason } from '@/modules/variable-hub/constants/midloanStatusMap'
 
-/** 注册入口：ledger = 特征字典（新增/审核）；derivation = 需求列表「去注册」*/
+/** 注册入口：ledger = 特征清单（新增/审核）；derivation = 需求列表「去注册」*/
 type RegisterSource = 'ledger' | 'derivation'
 /** 抽屉模式：create = 注册新特征；edit = 编辑既有特征（复用同一套表单与校验口径）*/
 type RegisterDrawerMode = 'create' | 'edit'
@@ -478,7 +500,6 @@ const FORM_FIELD_POLICY: Record<string, string> = {
   codeLogic: 'processingLogic',
   l1Category: 'l1Category',
   l2Category: 'l2Category',
-  sourceType: 'sourceTableAfter',
   sourceTableAfter: 'sourceTableAfter',
   sourceTableBefore: 'sourceTableBefore',
   dataTableName: 'dataTableName',
@@ -497,7 +518,6 @@ const LOCKABLE_FIELDS: Array<{ field: string; label: string }> = [
   { field: 'businessLogic', label: '业务/代码逻辑' },
   { field: 'l1Category', label: '一级分类' },
   { field: 'l2Category', label: '二级分类' },
-  { field: 'sourceType', label: '数据源类型' },
   { field: 'sourceTableAfter', label: '标准化后源表' },
   { field: 'sourceTableBefore', label: '标准化前源表' },
   { field: 'dataTableName', label: '数据底表' },
@@ -525,7 +545,7 @@ const alertText = computed(() => {
     return `编辑不会改变特征当前流程状态（${props.editData?.midloanStatus || props.editData?.status || '-'}），仅更新已填写的信息；名单类型（黑/白/灰）任何阶段都可调整，其余锁定字段灰显不可修改。`
   }
   if (isDerivationMode.value) {
-    return '需求受理单中已填写的信息已预填到下方表单，可在此基础上补充/修改。提交后将写入特征字典（状态「已提交」），并在需求列表中关联生成的特征ID。'
+    return '需求受理单中已填写的信息已预填到下方表单，可在此基础上补充/修改。提交后将写入特征清单（状态「已提交」），并在需求列表中关联生成的特征ID。'
   }
   if (isReviewMode.value) {
     return '管理员正在对 A1 需求进行审核+注册。提交后将自动完成：重复备案校验 + 参数映射 + 进入「已提交」状态。所有字段均可编辑修改，流程不做回退。'
@@ -603,6 +623,8 @@ function createEmptyForm(): RegisterFormPayload {
     developer: '',
     creator: '小李',
     sourceType: 'internal',
+    dataOrigin: '',
+    originSubType: '',
     excelAttachment: undefined,
     useRequirementDoc: false,
     sourceRefs: undefined
@@ -632,6 +654,22 @@ const l2Options = computed(() => {
 
 function onL1Change() {
   form.l2Category = ''
+}
+
+/** 来源子类选项：仅展示当前数据来源下的子类；预填脏值兜底保留 */
+const originSubOptions = computed(() => {
+  if (!form.dataOrigin) return []
+  const base = DATA_ORIGIN_SUB_OPTIONS[form.dataOrigin as keyof typeof DATA_ORIGIN_SUB_OPTIONS] || []
+  const cur = form.originSubType
+  if (cur && !base.some((o) => o.value === cur)) {
+    return [{ value: cur, label: dataOriginSubLabel(cur) }, ...base]
+  }
+  return base
+})
+
+/** 切换数据来源时自动清空已选子类，需重新选择 */
+function onDataOriginChange() {
+  form.originSubType = ''
 }
 
 // ============ 步骤高亮（按当前已填字段）============
@@ -854,6 +892,15 @@ function prefillFromVariable(d: any) {
   form.l2Category = d.l2Category || ''
   form.dataFreshness = matchDataFreshness(d.dataFreshness || d.updateFrequency)
   form.sourceType = (d.sourceType || (d.dataSource === 'external' ? 'external' : 'internal')) as RegisterFormPayload['sourceType']
+  // 存量特征按唯一映射表回译展示新枚举；新建草稿保留用户原始选择（含空值，不做默认赋值）
+  if (Object.prototype.hasOwnProperty.call(d, 'dataOrigin') && Object.prototype.hasOwnProperty.call(d, 'originSubType')) {
+    form.dataOrigin = d.dataOrigin || ''
+    form.originSubType = d.originSubType || ''
+  } else {
+    const origin = resolveDataOrigin(d)
+    form.dataOrigin = origin.dataOrigin
+    form.originSubType = origin.originSubType
+  }
   form.sourceTableAfter = d.sourceTableAfter || d.upstreamTable || ''
   form.sourceTableBefore = d.sourceTableBefore || ''
   form.sourceField = d.sourceField || ''

@@ -17,6 +17,7 @@
  */
 
 import { midloanStatusMeta } from '@/modules/variable-hub/constants/midloanStatusMap'
+import { buildVariableCenterOutParam } from '@/modules/variable-hub/constants/dataSourceMap'
 import { variableAssets } from '@/modules/variable-hub/mock/variable-management/variables'
 import { DemoFlags } from '@/modules/variable-hub/mock/risk-feature/demoFlags'
 
@@ -665,6 +666,8 @@ export function variableSync(featureId: string, forceFail = false): { ok: boolea
       type: 'variable_sync',
       direction: 'call',
       status: 'failed',
+      // 发往变量中心的出参：字段名「数据来源」，取值按唯一映射表回译为旧值
+      request: buildVariableCenterOutParam(v),
       reason: v.syncFailedReason,
       startedAt: now,
       finishedAt: now,
@@ -687,7 +690,8 @@ export function variableSync(featureId: string, forceFail = false): { ok: boolea
     type: 'oa_production_variable',
     direction: 'call',
     status: 'success',
-    request: { featureId, apiNo: v.apiNo },
+    // 发往变量中心的出参：字段名「数据来源」，取值按唯一映射表回译为旧值
+    request: { ...buildVariableCenterOutParam(v), apiNo: v.apiNo },
     response: { status: '已上线', onlineTime: now },
     startedAt: now,
     finishedAt: now,
@@ -868,15 +872,8 @@ export interface SupplementDataTablePayload {
     partitionFields?: string[]
     updateFrequency?: string
   }
-  /** 模型回溯关联底表（月/日分区表 + 对应字段） */
+  /** 回溯关联底表（模型回溯 / 策略回溯共用，月/日分区表 + 对应字段 + 关联策略规则） */
   modelBase?: {
-    monthlyTableName?: string
-    monthlyFieldName?: string
-    dailyTableName?: string
-    dailyFieldName?: string
-  }
-  /** 策略回溯关联底表（月/日分区表 + 对应字段 + 关联策略规则） */
-  strategyBase?: {
     monthlyTableName?: string
     monthlyFieldName?: string
     dailyTableName?: string
@@ -1028,33 +1025,20 @@ export function supplementDataTable(
     if (clean(h.updateFrequency)) v.updateFrequency = clean(h.updateFrequency)
   }
 
-  // ============ 模型回溯关联底表 ============
+  // ============ 回溯关联底表（模型回溯 / 策略回溯共用）============
   const mb = p.modelBase
   if (mb) {
-    diffAndLog(changeLogs, operator, '模型回溯关联底表', '月分区表名', v.modelBaseMonthlyTableName, clean(mb.monthlyTableName))
-    diffAndLog(changeLogs, operator, '模型回溯关联底表', '月分区字段', v.modelBaseMonthlyFieldName, clean(mb.monthlyFieldName))
-    diffAndLog(changeLogs, operator, '模型回溯关联底表', '日分区表名', v.modelBaseDailyTableName, clean(mb.dailyTableName))
-    diffAndLog(changeLogs, operator, '模型回溯关联底表', '日分区字段', v.modelBaseDailyFieldName, clean(mb.dailyFieldName))
+    diffAndLog(changeLogs, operator, '回溯关联底表', '月分区表名', v.modelBaseMonthlyTableName, clean(mb.monthlyTableName))
+    diffAndLog(changeLogs, operator, '回溯关联底表', '月分区字段', v.modelBaseMonthlyFieldName, clean(mb.monthlyFieldName))
+    diffAndLog(changeLogs, operator, '回溯关联底表', '日分区表名', v.modelBaseDailyTableName, clean(mb.dailyTableName))
+    diffAndLog(changeLogs, operator, '回溯关联底表', '日分区字段', v.modelBaseDailyFieldName, clean(mb.dailyFieldName))
     if (clean(mb.monthlyTableName)) v.modelBaseMonthlyTableName = clean(mb.monthlyTableName)
     if (clean(mb.monthlyFieldName)) v.modelBaseMonthlyFieldName = clean(mb.monthlyFieldName)
     if (clean(mb.dailyTableName)) v.modelBaseDailyTableName = clean(mb.dailyTableName)
     if (clean(mb.dailyFieldName)) v.modelBaseDailyFieldName = clean(mb.dailyFieldName)
-  }
-
-  // ============ 策略回溯关联底表 ============
-  const sb = p.strategyBase
-  if (sb) {
-    diffAndLog(changeLogs, operator, '策略回溯关联底表', '月分区表名', v.strategyBacktrackMonthlyTableName, clean(sb.monthlyTableName))
-    diffAndLog(changeLogs, operator, '策略回溯关联底表', '月分区字段', v.strategyBacktrackMonthlyFieldName, clean(sb.monthlyFieldName))
-    diffAndLog(changeLogs, operator, '策略回溯关联底表', '日分区表名', v.strategyBacktrackDailyTableName, clean(sb.dailyTableName))
-    diffAndLog(changeLogs, operator, '策略回溯关联底表', '日分区字段', v.strategyBacktrackDailyFieldName, clean(sb.dailyFieldName))
-    if (clean(sb.monthlyTableName)) v.strategyBacktrackMonthlyTableName = clean(sb.monthlyTableName)
-    if (clean(sb.monthlyFieldName)) v.strategyBacktrackMonthlyFieldName = clean(sb.monthlyFieldName)
-    if (clean(sb.dailyTableName)) v.strategyBacktrackDailyTableName = clean(sb.dailyTableName)
-    if (clean(sb.dailyFieldName)) v.strategyBacktrackDailyFieldName = clean(sb.dailyFieldName)
-    if (Array.isArray(sb.ruleIds)) {
-      const newRuleIds = sb.ruleIds.map(clean).filter(Boolean)
-      diffAndLog(changeLogs, operator, '策略回溯关联底表', '关联策略规则', (v.strategyRuleIds || []).join(', '), newRuleIds.join(', '))
+    if (Array.isArray(mb.ruleIds)) {
+      const newRuleIds = mb.ruleIds.map(clean).filter(Boolean)
+      diffAndLog(changeLogs, operator, '回溯关联底表', '关联策略规则', (v.strategyRuleIds || []).join(', '), newRuleIds.join(', '))
       v.strategyRuleIds = newRuleIds
     }
   }
@@ -1112,6 +1096,8 @@ export function updateFeatureBasicInfo(
     featureGranularity: 'featureGranularity',
     l1Category: 'l1Category',
     l2Category: 'l2Category',
+    dataOrigin: 'dataOrigin',
+    originSubType: 'originSubType',
     dataFreshness: 'dataFreshness',
     sourceTableAfter: 'sourceTableAfter',
     sourceTableBefore: 'sourceTableBefore',

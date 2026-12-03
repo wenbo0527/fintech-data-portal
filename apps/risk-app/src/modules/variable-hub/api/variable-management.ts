@@ -3,6 +3,7 @@ import { variableAssets } from '@/modules/variable-hub/mock/variable-management/
 import { VariableDraftStore } from '@/modules/variable-hub/mock/variable-management/variable-draft-store'
 import { EvaluationTaskStore } from '@/modules/variable-hub/mock/evaluation/evaluation-task-store'
 import { VariableStatusStore } from '@/modules/variable-hub/mock/variable-management/variable-status-store'
+import { withDataOrigin } from '@/modules/variable-hub/constants/dataSourceMap'
 
 /**
  * 合并"评估任务中心 → 外数评估"已生成的报告 ID
@@ -58,11 +59,15 @@ export const getVariableList = async (params: any = {}) => {
   const type = params.type || ''
   const status = params.status || ''
   const dataSource = params.dataSource || ''
+  const dataOrigin = params.dataOrigin || ''
+  const originSubType = params.originSubType || ''
 
   let list = [...VariableDraftStore.list(), ...variableAssets]
+    // 存量刷数：按唯一映射表补齐数据来源 / 来源子类，保证无空值、无非法枚举
+    .map(withDataOrigin)
     .map(withExternalBinding)
     .map(withStatusAndEvaluation)
-    // 需求提出阶段的记录归属「需求列表」Tab，不再混入特征字典
+    // 需求提出阶段的记录归属「需求列表」Tab，不再混入特征清单
     .filter((v: any) => v.midloanStatus !== 'requirement_proposal' && v.status !== 'requirement_proposal')
   if (keyword) {
     list = list.filter((v: any) =>
@@ -80,6 +85,12 @@ export const getVariableList = async (params: any = {}) => {
   if (dataSource && dataSource !== 'all') {
     list = list.filter((v: any) => v.dataSource === dataSource)
   }
+  if (dataOrigin && dataOrigin !== 'all') {
+    list = list.filter((v: any) => v.dataOrigin === dataOrigin)
+  }
+  if (originSubType && originSubType !== 'all') {
+    list = list.filter((v: any) => v.originSubType === originSubType)
+  }
 
   const total = list.length
   const start = (page - 1) * pageSize
@@ -96,7 +107,7 @@ export const getVariableList = async (params: any = {}) => {
 }
 
 export const getVariableDetail = async (id: string | number) => {
-  const item = [...VariableDraftStore.list(), ...variableAssets].map(withExternalBinding).map(withStatusAndEvaluation).find((v: any) => String(v.id) === String(id))
+  const item = [...VariableDraftStore.list(), ...variableAssets].map(withDataOrigin).map(withExternalBinding).map(withStatusAndEvaluation).find((v: any) => String(v.id) === String(id))
   if (!item) {
     return { code: 404, message: '特征不存在', data: null }
   }

@@ -92,7 +92,7 @@ export const useVariableStore = defineStore('variable', {
       }
     },
 
-    async fetchVariableList(params: { page?: number; pageSize?: number; keyword?: string; type?: string; status?: string; dataSource?: string } = {}) {
+    async fetchVariableList(params: { page?: number; pageSize?: number; keyword?: string; type?: string; status?: string; dataSource?: string; dataOrigin?: string; originSubType?: string } = {}) {
       this.variableLoading = true
       try {
         const response: any = await getVariableList(params)

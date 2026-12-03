@@ -1,6 +1,6 @@
 <template>
   <div class="variable-management-page">
-    <DmtPageHeader title="特征字典" subtitle="贷中行为/外数/征信多品类特征统一管理，全生命周期闭环" :show-back="false">
+    <DmtPageHeader title="特征清单" subtitle="外部数据/内部数据多来源特征统一管理，全生命周期闭环" :show-back="false">
       <template #extra>
         <a-input
           v-model="globalKeyword"
@@ -17,18 +17,21 @@
     </DmtPageHeader>
 
   <div class="page-content">
-      <!-- Tab 切换：特征字典 / 需求列表 -->
+      <!-- Tab 切换：特征清单 / 需求列表 -->
       <a-tabs v-model:active-key="activeTab" size="large" class="risk-feature-tabs">
         <a-tab-pane key="features">
-          <template #title><a-space :size="6"><icon-apps />特征字典</a-space></template>
+          <template #title><a-space :size="6"><icon-apps />特征清单</a-space></template>
         </a-tab-pane>
         <a-tab-pane key="derivations">
           <template #title><a-space :size="6"><icon-file />需求列表</a-space></template>
         </a-tab-pane>
+        <a-tab-pane key="registration">
+          <template #title><a-space :size="6"><icon-plus />特征注册</a-space></template>
+        </a-tab-pane>
       </a-tabs>
 
-      <!-- 贷中行为 11 状态机分布概览（仅选中品类时显示） -->
-      <a-card v-if="filterForm.riskCategory === 'midloan_behavior' && activeTab === 'features'" class="midloan-overview-card">
+      <!-- 贷中行为 11 状态机分布概览（选中「内部数据」来源时显示） -->
+      <a-card v-if="filterForm.dataOrigin === 'internal' && activeTab === 'features'" class="midloan-overview-card">
         <template #title>
           <a-space>
             <span>贷中行为特征 · 11 状态机分布（11 正常 + 4 异常 = 15 态，严格对齐文档 D.4）</span>
@@ -74,14 +77,27 @@
 
       <a-card v-if="activeTab === 'features'" class="filter-card">
         <a-form :model="filterForm" layout="inline">
-          <a-form-item label="品类">
+          <a-form-item label="数据来源">
             <a-select
-              v-model="filterForm.riskCategory"
-              placeholder="全部品类"
+              v-model="filterForm.dataOrigin"
+              placeholder="全部数据来源"
               allow-clear
+              @change="onDataOriginFilterChange"
+            >
+              <a-option v-for="opt in DATA_ORIGIN_OPTIONS" :key="opt.value" :value="opt.value">
+                {{ opt.label }}
+              </a-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item label="来源子类">
+            <a-select
+              v-model="filterForm.originSubType"
+              placeholder="全部来源子类"
+              allow-clear
+              :disabled="!filterForm.dataOrigin"
               @change="handleSearch"
             >
-              <a-option v-for="opt in RISK_CATEGORY_OPTIONS" :key="opt.value" :value="opt.value">
+              <a-option v-for="opt in originSubFilterOptions" :key="opt.value" :value="opt.value">
                 {{ opt.label }}
               </a-option>
             </a-select>
@@ -453,10 +469,13 @@
               {{ getStatusLabel(record.status) }}
             </a-tag>
           </template>
-          <template #categoryCell="{ record }">
-            <a-tag :color="getRiskCategoryColor(record.category)">
-              {{ getRiskCategoryLabel(record.category) }}
+          <template #dataOriginCell="{ record }">
+            <a-tag :color="getDataOriginColor(record.dataOrigin)">
+              {{ getDataOriginLabel(record.dataOrigin) || '—' }}
             </a-tag>
+          </template>
+          <template #originSubTypeCell="{ record }">
+            <span>{{ getOriginSubTypeLabel(record.originSubType) || '—' }}</span>
           </template>
           <!-- 离线分析状态列（阶段1-3） -->
           <template #offlineAnalysisStatusCell="{ record }">
@@ -637,15 +656,18 @@
         </a-table>
     </a-card>
 
+      <!-- ========== 特征注册 Tab 内容（复用特征中心注册流程，展示口径已适配） ========== -->
+      <FeatureRegistrationPanel v-if="activeTab === 'registration'" />
+
       <!-- ========== 需求列表 Tab 内容 ========== -->
       <a-card v-if="activeTab === 'derivations'" class="derivation-card">
         <a-space class="derivation-toolbar" align="center" wrap>
           <a-space wrap>
             <span class="derivation-tip">
-              <icon-info-circle /> 需求是特征字典的入口。一期聚焦「贷中行为」品类，需求流转：
+              <icon-info-circle /> 需求是特征清单的入口。一期聚焦「贷中行为」品类，需求流转：
               <a-tag color="blue" size="small">需求受理</a-tag>
               <icon-right />
-              <a-tag color="green" size="small">特征字典：需求提出→已提交</a-tag>
+              <a-tag color="green" size="small">特征清单：需求提出→已提交</a-tag>
               <span style="margin: 0 4px; color: var(--color-text-3)">|</span>
               <a-tag color="blue" size="small">需求受理</a-tag>
               <icon-right />
@@ -755,7 +777,7 @@
       >
         <a-alert type="warning" :show-icon="false" style="margin-bottom: 12px">
           <p style="margin: 0; font-size: 13px;">
-            需求 <strong>{{ rejectTarget?.name || '' }}</strong>（{{ rejectTarget?.id || '' }}）驳回后不会创建特征，且不会出现在特征字典中。
+            需求 <strong>{{ rejectTarget?.name || '' }}</strong>（{{ rejectTarget?.id || '' }}）驳回后不会创建特征，且不会出现在特征清单中。
           </p>
         </a-alert>
         <a-form :model="rejectForm" layout="vertical">
@@ -806,7 +828,14 @@ import { variableStatus } from '@/modules/variable-hub/constants/statusMap'
 import DmtPageHeader from '@/modules/variable-hub/components/PageHeader.vue'
 import DmtStatGroup from '@/modules/variable-hub/components/StatGroup.vue'
 import { ExploreStore } from '@/modules/variable-hub/mock/explore/explore-store'
-import { RISK_CATEGORY_OPTIONS, MIDLOAN_L1_CATEGORIES } from '@/modules/variable-hub/constants/riskCategoryMap'
+import { MIDLOAN_L1_CATEGORIES } from '@/modules/variable-hub/constants/riskCategoryMap'
+import {
+  DATA_ORIGIN_OPTIONS,
+  DATA_ORIGIN_SUB_OPTIONS,
+  dataOriginLabel,
+  dataOriginColor,
+  dataOriginSubLabel
+} from '@/modules/variable-hub/constants/dataSourceMap'
 import { midloanStatusLabel, midloanStatusColor, allowedActionsByStatus, getEditLockReason, tableActionsByStatus, OFFLINE_ANALYSIS_FILTER_OPTIONS, API_CALL_FILTER_OPTIONS, getStatusCategory, getOfflineAnalysisDisplay, getApiCallDisplay } from '@/modules/variable-hub/constants/midloanStatusMap'
 import { riskCategoryLabel, riskCategoryColor, listTypeLabel, listTypeColor } from '@/modules/variable-hub/constants/riskCategoryMap'
 import DerivationStore from '@/modules/variable-hub/mock/risk-feature/derivations'
@@ -814,6 +843,7 @@ import DerivationCreateModal from '@/modules/variable-hub/components/risk-featur
 import BulkImportDerivationModal from '@/modules/variable-hub/components/risk-feature/BulkImportDerivationModal.vue'
 import VariableRegisterDrawer from '@/modules/variable-hub/components/risk-feature/VariableRegisterDrawer.vue'
 import MidloanActionDrawer from '@/modules/variable-hub/components/risk-feature/MidloanActionDrawer.vue'
+import FeatureRegistrationPanel from './components/FeatureRegistrationPanel.vue'
 import { ExploreTaxonomyStore } from '@/modules/variable-hub/mock/explore/explore-taxonomy-store'
 import EvaluationTaskStore from '@/modules/variable-hub/mock/evaluation/evaluation-task-store'
 
@@ -905,7 +935,8 @@ const midloanStats = computed(() => {
 
 const filterForm = reactive({
   keyword: '',
-  riskCategory: '',
+  dataOrigin: '',
+  originSubType: '',
   type: '',
   offlineAnalysisStatus: '',
   apiCallStatus: '',
@@ -919,15 +950,12 @@ const viewMode = ref('all')
 const dataSources = ref([])
 const variableList = computed(() => {
   let list = variableStore.filteredVariables || []
-  // 品类过滤（在前端层面叠加，不动 store 以保持最小改动）
-  if (filterForm.riskCategory) {
-    list = list.filter((item) => {
-      // 旧数据 category 与新 midloan_behavior 的映射
-      if (filterForm.riskCategory === 'midloan_behavior') {
-        return item.category === 'midloan_behavior' || item.category === 'behavior'
-      }
-      return item.category === filterForm.riskCategory
-    })
+  // 数据来源 / 来源子类过滤（存量特征已在 API 层按唯一映射表补齐新枚举）
+  if (filterForm.dataOrigin) {
+    list = list.filter((item) => item.dataOrigin === filterForm.dataOrigin)
+  }
+  if (filterForm.originSubType) {
+    list = list.filter((item) => item.originSubType === filterForm.originSubType)
   }
   // 一级分类过滤
   if (filterForm.l1Category) {
@@ -1014,6 +1042,8 @@ const handleSelectSavedView = (val) => {
   if (!view) return
   globalKeyword.value = view.filters.keyword || ''
   filterForm.keyword = view.filters.keyword || ''
+  filterForm.dataOrigin = view.filters.dataOrigin || ''
+  filterForm.originSubType = view.filters.originSubType || ''
   filterForm.type = view.filters.type || ''
   filterForm.offlineAnalysisStatus = view.filters.offlineAnalysisStatus || ''
   filterForm.apiCallStatus = view.filters.apiCallStatus || ''
@@ -1052,7 +1082,8 @@ watch(
 const columnsAll = [
   { title: '特征名称', dataIndex: 'name', slotName: 'name', width: 200 },
   { title: '特征编码', dataIndex: 'code', width: 180 },
-  { title: '品类', dataIndex: 'category', slotName: 'categoryCell', width: 110 },
+  { title: '数据来源', dataIndex: 'dataOrigin', slotName: 'dataOriginCell', width: 110 },
+  { title: '来源子类', dataIndex: 'originSubType', slotName: 'originSubTypeCell', width: 110 },
   { title: '类型', dataIndex: 'type', slotName: 'type', width: 100 },
   { title: '离线分析状态', dataIndex: 'offlineAnalysisStatus', slotName: 'offlineAnalysisStatusCell', width: 140 },
   { title: 'API调用状态', dataIndex: 'apiCallStatus', slotName: 'apiCallStatusCell', width: 140 },
@@ -1066,6 +1097,8 @@ const columnsAll = [
 
 const columnsEffect = [
   { title: '特征名称', dataIndex: 'name', slotName: 'name', width: 200 },
+  { title: '数据来源', dataIndex: 'dataOrigin', slotName: 'dataOriginCell', width: 110 },
+  { title: '来源子类', dataIndex: 'originSubType', slotName: 'originSubTypeCell', width: 110 },
   { title: '类型', dataIndex: 'type', slotName: 'type', width: 100 },
   { title: '离线分析状态', dataIndex: 'offlineAnalysisStatus', slotName: 'offlineAnalysisStatusCell', width: 140 },
   { title: 'API调用状态', dataIndex: 'apiCallStatus', slotName: 'apiCallStatusCell', width: 140 },
@@ -1079,6 +1112,8 @@ const columnsEffect = [
 
 const columnsCost = [
   { title: '特征名称', dataIndex: 'name', slotName: 'name', width: 200 },
+  { title: '数据来源', dataIndex: 'dataOrigin', slotName: 'dataOriginCell', width: 110 },
+  { title: '来源子类', dataIndex: 'originSubType', slotName: 'originSubTypeCell', width: 110 },
   { title: '类型', dataIndex: 'type', slotName: 'type', width: 100 },
   { title: '离线分析状态', dataIndex: 'offlineAnalysisStatus', slotName: 'offlineAnalysisStatusCell', width: 140 },
   { title: 'API调用状态', dataIndex: 'apiCallStatus', slotName: 'apiCallStatusCell', width: 140 },
@@ -1608,6 +1643,10 @@ const getSourceTypeColor = (sourceType) => sourceTypeMap[sourceType]?.color || '
 // 11 状态机 + 品类辅助函数
 const getRiskCategoryLabel = (cat) => riskCategoryLabel(cat)
 const getRiskCategoryColor = (cat) => riskCategoryColor(cat)
+// 数据来源 / 来源子类展示（统一取唯一配置源）
+const getDataOriginLabel = (value) => dataOriginLabel(value)
+const getDataOriginColor = (value) => dataOriginColor(value)
+const getOriginSubTypeLabel = (value) => dataOriginSubLabel(value)
 const getMidloanStatusLabel = (s) => midloanStatusLabel(s)
 const getMidloanStatusColor = (s) => midloanStatusColor(s)
 
@@ -1627,6 +1666,17 @@ const l2CategoryOptionsForFilter = computed(() => {
   })
   return Array.from(set).sort().map((v) => ({ value: v, label: v }))
 })
+
+// 来源子类检索项：只展示当前数据来源下的子类
+const originSubFilterOptions = computed(() =>
+  filterForm.dataOrigin ? (DATA_ORIGIN_SUB_OPTIONS[filterForm.dataOrigin] || []) : []
+)
+
+// 切换数据来源时清空已选来源子类
+function onDataOriginFilterChange() {
+  filterForm.originSubType = ''
+  handleSearch()
+}
 
 // 切换一级分类时清空二级分类
 function onL1CategoryChange() {
@@ -1651,7 +1701,7 @@ function buildBatchTopicPrefill() {
   const inferredTypeId = inferVariableTypeId(selectedRows.value)
   const dsLabel = selectedDataSourceLabel.value || '特征'
   batchTopicForm.name = `${dsLabel}_批量探索_${new Date().toISOString().slice(0, 10)}`
-  batchTopicForm.businessProblem = `当前从特征字典中选中了 ${selectedRows.value.length} 个特征，需统一评估特征口径、可复用性与补充空间。`
+  batchTopicForm.businessProblem = `当前从特征清单中选中了 ${selectedRows.value.length} 个特征，需统一评估特征口径、可复用性与补充空间。`
   batchTopicForm.hypothesis = '已选特征可进一步形成组合方案或衍生规则，需在课题内沉淀实验与决策证据链。'
   batchTopicForm.domain = '风控'
   batchTopicForm.visibility = 'team'
@@ -1662,7 +1712,7 @@ function buildBatchTopicPrefill() {
 function buildBatchEvaluationPrefill() {
   batchEvaluationForm.name = `特征批量评估_${new Date().toISOString().slice(0, 10)}`
   batchEvaluationForm.taskType = 'access'
-  batchEvaluationForm.description = `基于特征字典已选 ${selectedRows.value.length} 个特征创建 mock 评估任务，后续在任务中心执行并沉淀评估结果。`
+  batchEvaluationForm.description = `基于特征清单已选 ${selectedRows.value.length} 个特征创建 mock 评估任务，后续在任务中心执行并沉淀评估结果。`
 }
 
 // 数据源过滤已移除：保留 dataSources 仅用于关联特征来源信息展示
@@ -1680,7 +1730,9 @@ const fetchVariableList = async () => {
       page: pagination.current,
       pageSize: pagination.pageSize,
       keyword: filterForm.keyword,
-      type: filterForm.type
+      type: filterForm.type,
+      dataOrigin: filterForm.dataOrigin,
+      originSubType: filterForm.originSubType
     })
   } catch (error) {
     console.error('获取特征列表失败:', error)
@@ -1691,7 +1743,9 @@ const fetchVariableList = async () => {
 const handleSearch = () => {
   variableStore.updateFilters({
     keyword: filterForm.keyword,
-    type: filterForm.type
+    type: filterForm.type,
+    dataOrigin: filterForm.dataOrigin,
+    originSubType: filterForm.originSubType
   })
   pagination.current = 1
   clearSelection()
@@ -1700,6 +1754,8 @@ const handleSearch = () => {
 
 const handleReset = () => {
   filterForm.keyword = ''
+  filterForm.dataOrigin = ''
+  filterForm.originSubType = ''
   filterForm.type = ''
   filterForm.offlineAnalysisStatus = ''
   filterForm.apiCallStatus = ''
@@ -1914,7 +1970,7 @@ const handleCreateMenuSelect = (val) => {
 const registerDrawerVisible = ref(false)
 // 审核模式：传入 A1 需求数据，预填 B1 注册表单（submit_requirement 触发）
 const registerDrawerRequirementData = ref(null)
-// 抽屉入口：ledger=特征字典注册特征；derivation=需求列表「去注册」（同一个组件，不同预填与提交口径）
+// 抽屉入口：ledger=特征清单注册特征；derivation=需求列表「去注册」（同一个组件，不同预填与提交口径）
 const registerDrawerSource = ref('ledger')
 // 抽屉模式：create=注册新特征；edit=编辑既有特征（与新建完全同构的表单 + 校验）
 const registerDrawerMode = ref('create')
@@ -2027,7 +2083,7 @@ const handleRegisterSaveDraft = (payload) => {
     name: payload.name || `DRAFT_${Date.now()}`,
     featureCnName: payload.featureCnName || '（未命名草稿）'
   })
-  Message.success('草稿已保存到「特征字典」底部，可在台账列表中查看')
+  Message.success('草稿已保存到「特征清单」底部，可在台账列表中查看')
 }
 
 const openBatchTopicModal = () => {
@@ -2407,7 +2463,7 @@ function resetDerivationFilter() {
 }
 
 // 流转动作
-// 「去注册」与特征字典「注册特征」共用 VariableRegisterDrawer（B1 完整表单），
+// 「去注册」与特征清单「注册特征」共用 VariableRegisterDrawer（B1 完整表单），
 // 区别只在 source='derivation'：打开时把 A1 需求已填信息预填到表单，提交后回写需求 + 台账
 function goRegister(record) {
   openRegisterDrawer({ source: 'derivation', requirementData: DerivationStore.get(record.id) || record })

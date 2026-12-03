@@ -165,7 +165,7 @@ function buildSeedReports(count = 32): EvaluationReportItem[] {
   }
 
   // 台账外数 / 征信特征反查用的三份已完成报告：自动生成区里运营商与核验类产品按 STATUS_PATTERN
-  // 分到的都是 in_progress，而特征字典（VAR-0001 / VAR-0002 / VAR-0004）要能点开已完成结论，
+  // 分到的都是 in_progress，而特征清单（VAR-0001 / VAR-0002 / VAR-0004）要能点开已完成结论，
   // 所以显式补三条固定 id（9001 段，避开 1001+i 自动生成区）的确定种子，时间线对齐准入复评任务 EVAL-2026-001
   list.push({
     id: 9001,
@@ -302,7 +302,7 @@ function buildModules(item: EvaluationReportItem) {
       wordLimit: 1000,
       content:
         `为评估「${productName}」在零售信贷风控中的增益能力，本次测试以${supplier}提供的数据源为实验组、` +
-        `以存量人行评分为对照组，验证该数据在覆盖度、准确性、稳定性三个层面的可用性，` +
+        `以存量基准评分为对照组，验证该数据在覆盖度、准确性、稳定性三个层面的可用性，` +
         `并测算其对贷前拒贷、贷中预警模型的 KS / AUC 提升幅度，为是否纳入正式采购清单及后续上下线管理提供决策依据。`,
     },
     {
@@ -418,7 +418,7 @@ function buildModules(item: EvaluationReportItem) {
         title: '全平台效果指标',
         headers: ['模型方案', 'KS', 'AUC', 'Swap-in 率', 'Swap-out 坏账占比'],
         rows: [
-          ['基准模型（人行+内部）', '0.318', '0.742', '—', '—'],
+          ['基准模型（外部+内部）', '0.318', '0.742', '—', '—'],
           ['基准 + 本产品主评分', (0.352 + rnd() * 0.02).toFixed(3), (0.761 + rnd() * 0.01).toFixed(3), '6.8%', '71.4%'],
           ['基准 + 全量特征', (0.364 + rnd() * 0.02).toFixed(3), (0.768 + rnd() * 0.01).toFixed(3), '9.2%', '76.9%'],
         ],

@@ -32,6 +32,12 @@
           查看全部记录
         </a-button>
       </template>
+      <template v-else-if="taskContext.taskType === 'import'">
+        「<b>{{ taskContext.taskName }}</b>」是<b>导入任务</b>,下方展示该任务下所有导入执行记录,可按运行编号查看错误明细。
+        <a-button size="mini" type="text" style="margin-left: 8px" @click="clearTaskContext">
+          查看全部记录
+        </a-button>
+      </template>
       <template v-else>
         当前按调度任务筛选:<b>{{ taskContext.taskName }}</b>
         <a-button size="mini" type="text" style="margin-left: 8px" @click="clearTaskContext">
@@ -239,6 +245,7 @@ import {
   useTaskInstanceStore
 } from '@/stores-dca/unified-query/task-instance'
 import { useSyncTaskStore } from '@/stores-dca/management/sync-task'
+import { useImportTaskStore } from '@/stores-dca/management/import-task'
 import { useUqTaskStore } from '@/stores-dca/unified-query/task'
 import type {
   TaskInstance,
@@ -250,11 +257,12 @@ const router = useRouter()
 const route = useRoute()
 const store = useTaskInstanceStore()
 const syncStore = useSyncTaskStore()
+const importStore = useImportTaskStore()
 const uqStore = useUqTaskStore()
 
 /* ─── 从 query.taskId 解析任务上下文 ─── */
 const currentTaskId = ref<string>('')
-const currentTaskType = ref<'sync' | 'schedule' | null>(null)
+const currentTaskType = ref<'sync' | 'schedule' | 'import' | null>(null)
 
 const taskContext = computed(() => {
   if (!currentTaskId.value) return null
@@ -272,6 +280,11 @@ const taskContext = computed(() => {
     if (!t) return null
     return { taskId: t.id, taskName: t.name, taskType: 'schedule' as const }
   }
+  if (currentTaskType.value === 'import') {
+    const t = importStore.getTaskById(currentTaskId.value)
+    if (!t) return null
+    return { taskId: t.id, taskName: t.name, taskType: 'import' as const }
+  }
   return null
 })
 
@@ -281,9 +294,12 @@ const subTitle = computed(() => {
     if (taskContext.value.taskType === 'sync') {
       return `同步任务「${taskContext.value.taskName}」的同步执行记录列表 · 每次执行即一条记录`
     }
+    if (taskContext.value.taskType === 'import') {
+      return `导入任务「${taskContext.value.taskName}」的执行记录列表 · 数据任务服务`
+    }
     return `调度任务「${taskContext.value.taskName}」的执行实例列表 · 数据任务服务`
   }
-  return '数据任务服务 · 调度任务为「执行实例」,同步任务为「执行记录」(每次执行即一条),合并展示'
+  return '数据任务服务 · 调度为「执行实例」,同步/导入为「执行记录」,合并展示'
 })
 
 /**
@@ -299,12 +315,15 @@ const statsTitle = computed(() => {
   if (taskContext.value?.taskType === 'schedule') {
     return { total: '执行实例总数', success: '执行成功', failed: '执行失败', running: '执行中' }
   }
-  return { total: '总记录(实例+同步)', success: '成功', failed: '失败/终止', running: '执行中' }
+  if (taskContext.value?.taskType === 'import') {
+    return { total: '导入执行次数', success: '导入成功', failed: '导入失败', running: '执行中' }
+  }
+  return { total: '总记录(实例+同步+导入)', success: '成功', failed: '失败/终止', running: '执行中' }
 })
 
 function applyQuery() {
   const tid = (route.query.taskId as string) || ''
-  const typ = (route.query.type as 'sync' | 'schedule') || ''
+  const typ = (route.query.type as 'sync' | 'schedule' | 'import') || ''
   currentTaskId.value = tid
   currentTaskType.value = typ || null
   if (tid) {

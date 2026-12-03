@@ -52,7 +52,7 @@
               </a-table-column>
               <a-table-column title="表名" :width="200">
                 <template #cell="{ record }">
-                  <a-link @click="goToTable(record)">{{ record.table_name }}</a-link>
+                  <a-link @click="goToTable(record, true)">{{ record.table_name }}</a-link>
                 </template>
               </a-table-column>
               <a-table-column title="表注释" :width="220">
@@ -94,7 +94,7 @@
               </a-table-column>
               <a-table-column title="操作" :width="140" fixed="right">
                 <template #cell="{ record }">
-                  <a-button type="text" size="small" @click="goToTable(record)">去分级</a-button>
+                  <a-button type="text" size="small" @click="goToTable(record, true)">去分级</a-button>
                 </template>
               </a-table-column>
             </template>
@@ -270,8 +270,11 @@ const overallCoverage = computed(() => {
   return Math.round((sum / all.length) * 10) / 10
 })
 
-const goToTable = (t: TaskRow) => {
-  router.push(`/management/metadata/classify/table/${t.systemId}/${t.schema}/${t.table_name}`)
+const goToTable = (t: TaskRow, edit = false) => {
+  router.push({
+    path: `/management/metadata/classify/table/${t.systemId}/${t.schema}/${t.table_name}`,
+    query: edit ? { edit: '1' } : undefined
+  })
 }
 </script>
 

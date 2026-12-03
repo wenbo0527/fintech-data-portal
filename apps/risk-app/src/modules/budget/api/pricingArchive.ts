@@ -45,7 +45,9 @@ pricingMock.push(
   { supplierId: 'SUP-004', productCode: 'QT_CREDIT_RISK_SCORE', billingType: 'fixed', unit: 'record', currency: 'CNY', taxRate: 0.06, unitPrice: 0.06, remark: '钱塘框架协议单价' },
   { supplierId: 'SUP-004', productCode: 'QT_FRAUD_BLACKLIST', billingType: 'fixed', unit: 'record', currency: 'CNY', taxRate: 0.06, unitPrice: 0.035, remark: '钱塘框架协议单价' },
   { supplierId: 'SUP-004', productCode: 'QT_ENTERPRISE_TAX_INVOICE', billingType: 'tiered', unit: 'record', currency: 'CNY', taxRate: 0.06, tiers: [{ lower: 0, upper: 100000, price: 0.11 }, { lower: 100000, upper: 500000, price: 0.085 }, { lower: 500000, price: 0.07 }], remark: '阶梯定价' },
-  { supplierId: 'SUP-004', productCode: 'QT_BATCH_DATA_EXPORT', billingType: 'volume', unit: 'record', currency: 'CNY', taxRate: 0.06, unitPrice: 0.02, remark: '按月用量计费' }
+  { supplierId: 'SUP-004', productCode: 'QT_BATCH_DATA_EXPORT', billingType: 'volume', unit: 'record', currency: 'CNY', taxRate: 0.06, unitPrice: 0.02, remark: '按月用量计费' },
+  // 档案侧存量产品：工商司法信息回溯（上数金科，对应 C012）
+  { supplierId: 'SUP-005', productCode: 'SHGJ_ENTERPRISE_JUDICIAL', billingType: 'fixed', unit: 'record', currency: 'CNY', taxRate: 0.06, unitPrice: 0.12, remark: '工商司法信息核验单价' }
 )
 
 // 合作机构名称（全称/简称/短名称）→ SUP-ID 统一走 supplierDictionary 解析，避免别名遗漏

@@ -1,4 +1,5 @@
-import type { VariableAssetMock, VariableCategory, VariableSourceType } from '@/modules/variable-hub/mock/variable-management/variables'
+import type { VariableAssetMock, VariableCategory, VariableSourceRefs, VariableSourceType } from '@/modules/variable-hub/mock/variable-management/variables'
+import type { DataOrigin, DataOriginSubType } from '@/modules/variable-hub/constants/dataSourceMap'
 
 export interface VariableDraftSource {
   topicId?: string
@@ -59,8 +60,12 @@ export interface RegisterFormPayload {
   developer?: string
   /** 创建人（自动带入当前登录用户）*/
   creator?: string
-  /** 数据源类型（外数/征信/内数）*/
+  /** 数据源类型（外数/征信/内数，历史字段）*/
   sourceType?: VariableSourceType
+  /** 数据来源（外部数据 / 内部数据，非必填）*/
+  dataOrigin?: DataOrigin | ''
+  /** 来源子类（随数据来源联动，非必填）*/
+  originSubType?: DataOriginSubType | ''
   /** 数据底表名称（非必填，可暂空）*/
   dataTableName?: string
   /** 数仓任务ID（非必填）*/
@@ -71,6 +76,8 @@ export interface RegisterFormPayload {
   useRequirementDoc?: boolean
   /** 关联的风险特征需求 ID（需求列表「去注册」时写入，用于台账与需求双向定位）*/
   derivationId?: string
+  /** 外数档案/接口/报告锚点（从外数落库或档案详情登记时自动带入）*/
+  sourceRefs?: VariableSourceRefs
 }
 
 /**
@@ -230,6 +237,9 @@ function buildAssetFromPayload(
     createdAt: now,
     updatedAt: now,
     sourceType: payload.sourceType || 'internal',
+    // 新枚举按用户选择原样写入（非必填，不做默认赋值）
+    dataOrigin: payload.dataOrigin || '',
+    originSubType: payload.originSubType || '',
     category: payload.category || 'midloan_behavior',
     fieldType: payload.fieldType,
     businessLogic: payload.businessLogic,
@@ -245,6 +255,8 @@ function buildAssetFromPayload(
     sourceField: payload.sourceField,
     // 关联需求（需求列表「去注册」时透传，台账详情页/去重校验据此定位）
     derivationId: payload.derivationId,
+    // 外数跨域锚点：让台账详情能反查档案报告，不再只靠名称猜测
+    sourceRefs: Object.keys(payload.sourceRefs || {}).length ? { ...payload.sourceRefs } : undefined,
     // 协作信息（写入 profile 便于详情页展示）
     profile: {
       dataType: payload.category === 'credit' ? '征信' : payload.category === 'external' ? '外数' : '行为',
@@ -305,6 +317,7 @@ export const VariableDraftStore = {
       midloanStatus: prev.midloanStatus,
       midloanFeatureId: prev.midloanFeatureId || prev.id,
       derivationId: payload.derivationId || prev.derivationId,
+      sourceRefs: Object.keys(payload.sourceRefs || {}).length ? payload.sourceRefs : prev.sourceRefs,
       createdAt: prev.createdAt,
       registeredAt: prev.registeredAt,
       developingOaAt: prev.developingOaAt,

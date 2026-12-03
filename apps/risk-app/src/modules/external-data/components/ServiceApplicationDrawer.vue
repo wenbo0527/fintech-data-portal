@@ -310,6 +310,8 @@ const mockSampleFields = ref<string[]>([])
 // 表单数据模型
 const basicForm = reactive({
   relatedProduct: '',
+  /** 外数档案稳定锚点：展示名只做 UI，真正关联用 productCode/id */
+  relatedProductId: '',
   callMethod: 'online', // online, offline
   offlineType: 'production', // production, analysis
   filePath: '',
@@ -349,6 +351,7 @@ const close = () => {
 const resetCreateForm = () => {
   // 重置基础配置
   basicForm.relatedProduct = ''
+  basicForm.relatedProductId = ''
   basicForm.callMethod = 'online'
   basicForm.offlineType = 'production'
   basicForm.filePath = ''
@@ -388,6 +391,7 @@ watch(() => props.visible, (val) => {
       // 编辑模式
       editingId.value = String(props.initialData.id || '')
       basicForm.relatedProduct = props.initialData.relatedProduct || ''
+      basicForm.relatedProductId = props.initialData.relatedProductId || ''
       // 这里可根据 mock 数据进一步填充
       
       const status = props.initialData.status || 'draft'
@@ -406,6 +410,12 @@ watch(() => props.visible, (val) => {
       resetCreateForm()
     }
   }
+})
+
+// 选择名称后同步解析档案 ID；手工新建的名称解析不到时留空，不强造 productCode
+watch(() => basicForm.relatedProduct, (name) => {
+  const hit = (store.products || []).find((p: any) => p.name === name || p.productCode === name)
+  basicForm.relatedProductId = hit ? String(hit.productCode || hit.id || '') : ''
 })
 
 // 导航逻辑
@@ -485,6 +495,9 @@ const submitApproval = async () => {
     // 优先沿用服务场景入口带入的服务类型，未指定时按调用方式回退
     serviceType: props.initialServiceType || (basicForm.callMethod === 'online' ? '在线批量调用' : '外数离线回溯申请'),
     relatedProduct: basicForm.relatedProduct,
+    relatedProductId: basicForm.relatedProductId,
+    // 申请原因作为档案「服务记录」的申请说明回显
+    description: approvalForm.reason,
     applyData: {
       basic: basicForm,
       sample: sampleForm,
@@ -501,7 +514,7 @@ const submitApproval = async () => {
     
   if (ok) { 
     Message.success('已发起审批')
-    emit('success')
+    emit('success', { name: payload.name, serviceType: payload.serviceType })
     // 将状态设为 调用发起 以模拟后续流程
     createStep.value = 3
   } else { 

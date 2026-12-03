@@ -28,7 +28,7 @@ export const externalDataCatalogMock: ExternalDataProduct[] = [
   { name: '朴道-反欺诈评分', interfaceId: 'IF-0003', agency: '朴道征信有限公司', requiredParams: ['mobile', 'certNo'] },
   { name: '朴道-多头借贷指数', interfaceId: 'IF-0006', agency: '朴道征信有限公司', requiredParams: ['certNo'] },
   { name: '钱塘-企业征信画像', interfaceId: 'IF-0007', agency: '钱塘征信有限公司', requiredParams: ['name', 'certNo'] },
-  { name: '人行征信-个人信用报告摘要', interfaceId: 'IF-0008', agency: '中国人民银行征信中心', requiredParams: ['name', 'mobile', 'certNo'] },
+  { name: '黑名单查询', interfaceId: 'IF-0008', agency: '百行征信有限公司', requiredParams: ['name', 'certNo'] },
 ]
 
 /** 取所选外部数据的必填入参并集（决定参数列绑定范围） */

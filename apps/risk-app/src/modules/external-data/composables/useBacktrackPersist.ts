@@ -872,6 +872,13 @@ export function useBacktrackPersist() {
   /** 已人工确认过加密方式的标准字段（换等同字段时不再自动覆盖用户的选择） */
   const requiredCipherTouched = reactive<Record<string, boolean>>({})
 
+  /** 独立字段 sample_tag：与 cert_no / create_time 并列，默认空，当前枚举仅「通反样本」 */
+  const SAMPLE_TAG_OPTIONS = [
+    { label: '不填（默认）', value: '' },
+    { label: '通反样本', value: '通反样本' },
+  ]
+  const sampleTag = ref('')
+
   /**
    * 按出参字段名与字段说明推断实际加密方式
    * 口径：只认字段名 / 说明里显式写出的算法（如 id_md5、「主体标识（MD5加密）」→ MD5），
@@ -1158,7 +1165,7 @@ export function useBacktrackPersist() {
     // 尾段按（产品名 + 接口号 + 密文加密口径 + 日期）稳定散列派生，不再用 Math.random：
     // 同一批次重进不会变号，不同产品或改了加密方式不会拿到同一个号
     const cipherSeed = requiredCipherSummary.value.map((c) => `${c.std}=${c.algorithm}`).join(',')
-    const seed = `${mappingProduct.value}|${currentProduct.value?.productCode || currentProduct.value?.interfaceId || ''}|${cipherSeed}|${stamp}`
+    const seed = `${mappingProduct.value}|${currentProduct.value?.productCode || currentProduct.value?.interfaceId || ''}|${cipherSeed}|${sampleTag.value}|${stamp}`
     mappingVersion.value = `v${stamp}-${hashInt(seed, 100, 999)}`
   }
 
@@ -1892,6 +1899,7 @@ ${stackArgs}
         inheritedFieldCount: inheritedCount.value,
         // 密文类必选字段的实际加密口径随批次留档，事后排查关联不上时有据可查
         requiredCiphers: requiredCipherSummary.value,
+        sampleTag: sampleTag.value || undefined,
       },
       storageInfo: {
         tempTable: persistBatches.value[0]?.tempTable ?? 'tmp_ext_retro_raw',
@@ -2047,6 +2055,7 @@ ${stackArgs}
     REQUIRED_FIELD_MATCH, activeRequiredFieldMatch, requiredSourceSelection, catalogSourceFields, sourceFieldComment,
     requiredMappingStatus, requiredAllPassed, requiredPassedCount,
     requiredCipherAlgo, cipherAlgorithmOptions, setRequiredCipher, requiredCipherSummary,
+    SAMPLE_TAG_OPTIONS, sampleTag,
     loadProducts,
     loadProductFields,
     onMappingProductChange,

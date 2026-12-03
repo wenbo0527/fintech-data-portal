@@ -234,7 +234,7 @@ const currentPlatform = ref<any>()
 const handlePlatformClick = (record: any) => { currentPlatform.value = record; platformModalVisible.value = true }
 
 const exportWarningData = () => { const blob = new Blob([JSON.stringify(filteredWarningData.value, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `budget-warnings-${Date.now()}.json`; a.click(); URL.revokeObjectURL(url) }
-const goExternalArchive = () => { router.push({ path: '/external-data/archive', query: { keyword: filterForm.platform || '' } }) }
+const goExternalArchive = () => { router.push({ path: '/variable-hub/external-data/archive', query: { keyword: filterForm.platform || '' } }) }
 
 const selectedKeys = ref<Array<string | number>>([])
 const pagination = reactive({ current: 1, pageSize: 10 })

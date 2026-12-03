@@ -22,6 +22,14 @@
  *   G9 单一事实源不得回归多份：碰撞字典 / 透传占位符 / 稳定散列 / 映射的产品元信息
  *   G10 两轴 ↔ 签约主体闭环：budget 主体归属表必须全覆盖、可正反向往返，合同种子的两轴
  *      与「主体反解结果」一致，档案两轴组合必须能派生出已登记主体（否则合同落不到定价/结算键）
+ *   G11 合同 ↔ 外数档案显式关系：合同种子上的 externalProductIds 必须全部可解析且合作机构不串档
+ *   G12 服务申请链路：展示名之外必须保留 productCode/id 稳定锚点
+ *   G13 外数落库 → 特征登记：档案/接口/落库表锚点必须从入口传到草稿仓库
+ *   G14 合同框架归属：补充协议不得跨合作机构挂到别的框架协议下
+ *   G15 用户旅程出口：血缘/监控/陪跑/评估单号/服务完成/合同回查/接口锚点的关键跳转不得回归
+ *   G16 外数范围：人行征信链路已从机构/接口/文件/落库表全部下线，不得回流
+ *   G17 外数宽表地址：与数据标准表一致，必须由库名+表名两段组成
+ *   G18 必选字段 sample_tag：默认空、可选「通反样本」，并随落库批次留档
  */
 
 const fs = require('fs')
@@ -166,8 +174,8 @@ function checkOrgs () {
   }
   if (mismatched.length) fail.push(`G1 合作机构与前缀登记表不一致：${mismatched.join(', ')}`)
   if (unregistered.length) warn.push(`G1 产品前缀未登记（合作机构依赖人工填）：${unregistered.join(', ')}`)
-  // 十二家征信机构主数据依旧存在（回溯文件的出数主体），只是不再充当档案下拉候选池
-  if (agencies.length && agencies.length < 12) fail.push(`G1 征信机构主数据只有 ${agencies.length} 家，回溯链路要求十二家`)
+  // 人行征信已退出外数范围，主数据下限随实际出数主体调整为 11 家
+  if (agencies.length && agencies.length < 11) fail.push(`G1 合作机构主数据只有 ${agencies.length} 家，回溯链路要求至少十一家`)
   if (!badOrg.length && !badSup.length && !mismatched.length && !staleChannel.length) {
     ok.push(`G1 两轴口径一致（${seeds.length} 条档案 × 合作机构 ${orgOptions.length} 档 × 供应商 ${suppliers.length} 个，channel 已无残留）`)
   }
@@ -192,6 +200,12 @@ function checkProductCodeLinks () {
   }
   if (broken.length) warn.push(`G2 以下 productCode 在档案主数据中不存在（需建档或加豁免）：\n     ${broken.join('\n     ')}`)
   else ok.push(`G2 productCode 四处同源（档案 ${archiveIds.size} 条，映射/外发/供应商/回溯清单全部可解析）`)
+
+  // 空 productCode 不会被上面的正则纳入，但业务上仍是「外发任务没有档案」的存量 gap
+  const blankTasks = [...stripComments(read('mock/outboundTasks.ts'))
+    .matchAll(/id:\s*'([^']+)',\s*product:\s*'([^']+)',\s*productCode:\s*''/g)]
+    .map((m) => `${m[1]}（${m[2]}）`)
+  if (blankTasks.length) { warn.push(`G2 外发任务仍未绑定 productCode（需建档后回填）：${blankTasks.join(', ')}`) }
 
   // 映射是「产品级默认落库映射」，只有有落库环节的产品才该有映射
   const persisted = new Set(seeds.filter((s) => /回溯|离线批量/.test(s.externalDataType || '')).map((s) => s.id))
@@ -397,7 +411,9 @@ function parseContractSeeds () {
     const supplier = (chunk.match(/(?:^|[\s,{])supplier:\s*'([^']*)'/) || [])[1]
     const cooperationOrg = (chunk.match(/cooperationOrg:\s*'([^']*)'/) || [])[1]
     const dataSupplier = (chunk.match(/dataSupplier:\s*'([^']*)'/) || [])[1]
-    if (id && supplier !== undefined) rows.push({ id, supplier, cooperationOrg, dataSupplier })
+    const productCount = (chunk.match(/productCount:\s*(\d+)/) || [])[1]
+    const frameworkId = (chunk.match(/frameworkId:\s*'([^']*)'/) || [])[1]
+    if (id && supplier !== undefined) rows.push({ id, supplier, cooperationOrg, dataSupplier, productCount, frameworkId })
     if (rows.length >= 40) break
   }
   return rows
@@ -510,6 +526,157 @@ function checkSubjectAxesClosure () {
   }
 }
 
+/* ------------------------------------------------------------------ G11 合同 ↔ 外数档案显式关系 */
+function parseSeedExternalIds () {
+  const src = stripComments(readBudget('api/contract.ts'))
+  const body = src.slice(src.indexOf('const SEED_EXTERNAL_PRODUCT_IDS'))
+  const map = {}
+  for (const m of body.matchAll(/'?(C\d+)'?:\s*\[([^\]]*)\]/g)) {
+    map[m[1]] = [...m[2].matchAll(/'([A-Z0-9_]+)'/g)].map((x) => x[1])
+  }
+  return map
+}
+
+function checkContractProductIds () {
+  const archives = new Map(parseSeeds().map((s) => [s.id, s]))
+  const contracts = parseContractSeeds()
+  const idMap = parseSeedExternalIds()
+  const bad = []
+  const warnings = []
+  for (const contract of contracts) {
+    const ids = idMap[contract.id] || []
+    const missing = ids.filter((id) => !archives.has(id))
+    if (missing.length) { bad.push(`${contract.id} 引用未建档产品：${missing.join(', ')}`) }
+    for (const id of ids) {
+      const p = archives.get(id)
+      if (!p) { continue }
+      if (contract.cooperationOrg !== '其他' && p.cooperationOrg !== contract.cooperationOrg) {
+        warnings.push(`${contract.id}(${contract.cooperationOrg}) 关联 ${id}(${p.cooperationOrg}) 跨合作机构`)
+      }
+    }
+    if (ids.length && contract.productCount != null && Number(contract.productCount) !== ids.length) {
+      warnings.push(`${contract.id} productCount=${contract.productCount} 与显式外数数 ${ids.length} 不一致`)
+    }
+  }
+  if (bad.length) { fail.push(`G11 合同 ↔ 外数档案显式关系被破坏：${bad.join('；')}`) }
+  else { ok.push(`G11 存量合同显式外数 ID 均可解析（${contracts.filter((c) => (idMap[c.id] || []).length).length}/${contracts.length} 条合同有档案锚点）`) }
+  warnings.forEach((m) => warn.push(`G11 ${m}`))
+}
+
+/* ------------------------------------------------------------------ G12/G13 跨域锚点写入链路 */
+function readModuleFile (rel) {
+  return fs.readFileSync(path.join(ROOT, 'apps', 'risk-app', 'src', rel), 'utf8')
+}
+
+function checkCrossDomainAnchors () {
+  const storeSrc = readModuleFile('modules/external-data/stores/external-data.ts')
+  const drawerSrc = readModuleFile('modules/external-data/components/ServiceApplicationDrawer.vue')
+  const serviceBad = []
+  if (!/relatedProductId:\s*p\.productCode/.test(storeSrc)) { serviceBad.push('服务种子未写 relatedProductId') }
+  if (!/relatedProductId:\s*payload\.relatedProductId/.test(storeSrc)) { serviceBad.push('createService 未持久化 relatedProductId') }
+  if (!/relatedProductId:\s*basicForm\.relatedProductId/.test(drawerSrc)) { serviceBad.push('服务申请抽屉未提交 relatedProductId') }
+  if (serviceBad.length) { fail.push(`G12 服务申请 ↔ 外数档案缺少稳定 ID：${serviceBad.join('；')}`) }
+  else { ok.push('G12 服务申请链路保留产品名并携带 productCode/id 稳定锚点') }
+
+  const archiveSrc = readModuleFile('modules/external-data/pages/ArchiveDetail.vue')
+  const persistSrc = readModuleFile('modules/external-data/pages/BacktrackPersist.vue')
+  const ledgerSrc = readModuleFile('modules/variable-hub/pages/variable-management/index.vue')
+  const drawerLedgerSrc = readModuleFile('modules/variable-hub/components/risk-feature/VariableRegisterDrawer.vue')
+  const draftSrc = readModuleFile('modules/variable-hub/mock/variable-management/variable-draft-store.ts')
+  const anchorBad = []
+  if (!/archiveId:\s*header\.value/.test(archiveSrc)) { anchorBad.push('档案详情未传 archiveId') }
+  if (!/archiveId:\s*currentProduct\.value/.test(persistSrc)) { anchorBad.push('回溯落库未传 archiveId') }
+  if (!/externalRefs:/.test(ledgerSrc)) { anchorBad.push('台账未接收 externalRefs') }
+  if (!/externalArchiveId\s*=\s*refs\.archiveId/.test(drawerLedgerSrc)) { anchorBad.push('注册抽屉未回填 externalArchiveId') }
+  if (!/sourceRefs:\s*Object\.keys\(payload\.sourceRefs/.test(draftSrc)) { anchorBad.push('草稿仓库未保存 sourceRefs') }
+  if (anchorBad.length) { fail.push(`G13 外数落库 → 特征登记锚点缺失：${anchorBad.join('；')}`) }
+  else { ok.push('G13 外数落库/档案登记自动继承档案、接口与落库表锚点') }
+}
+
+/* ------------------------------------------------------------------ G14 框架/补充协议归属 */
+function checkContractFrameworkAxes () {
+  const contracts = parseContractSeeds()
+  const byId = new Map(contracts.map((c) => [c.id, c]))
+  const drifted = contracts.filter((c) => {
+    const parent = c.frameworkId ? byId.get(c.frameworkId) : null
+    return parent && parent.cooperationOrg !== c.cooperationOrg
+  }).map((c) => `${c.id}(${c.cooperationOrg}) 挂在 ${c.frameworkId}(${byId.get(c.frameworkId).cooperationOrg}) 下`)
+  if (drifted.length) { warn.push(`G14 补充协议与合作机构不一致（需业务确认后改挂框架）：${drifted.join('；')}`) }
+  else { ok.push('G14 补充协议与合作机构的框架归属一致') }
+}
+
+/* ------------------------------------------------------------------ G15 用户旅程关键出口 */
+function checkJourneyExits () {
+  const appLinksSrc = readModuleFile('utils/appLinks.ts')
+  const archiveSrc = readModuleFile('modules/external-data/pages/Archive.vue')
+  const archiveDetailSrc = readModuleFile('modules/external-data/pages/ArchiveDetail.vue')
+  const monitorSrc = readModuleFile('modules/budget/pages/Monitor.vue')
+  const routerSrc = readModuleFile('router.ts')
+  const variableDetailSrc = readModuleFile('modules/variable-hub/pages/variable-management/detail.vue')
+  const serviceSceneSrc = readModuleFile('modules/external-data/pages/ServiceScene.vue')
+  const contractDetailSrc = readModuleFile('modules/budget/pages/ContractDetail.vue')
+  const bad = []
+
+  if (/http:\/\/localhost:5176/.test(appLinksSrc)) { bad.push('appLinks 仍硬编码 localhost') }
+  if (!/buildDataCommunityUrl/.test(archiveSrc) || !/buildDataCommunityUrl/.test(archiveDetailSrc)) { bad.push('档案血缘未走跨应用链接构造器') }
+  if (!/path: '\/variable-hub\/external-data\/archive'/.test(monitorSrc)) { bad.push('预算监控外数档案路径仍错误') }
+  if (!/name: 'RiskAccompany'/.test(routerSrc)) { bad.push('陪跑路由仍未挂载') }
+  if (/EXT-EVAL-/.test(variableDetailSrc) || !/createEvaluationReport/.test(variableDetailSrc)) { bad.push('特征详情仍可能生成假评估单号') }
+  if (!/查看服务任务列表/.test(serviceSceneSrc)) { bad.push('服务申请完成态缺少任务列表出口') }
+  if (!/openExternalArchive/.test(contractDetailSrc)) { bad.push('合同详情缺少外数档案出口') }
+  if (!/openExternalServiceSource/.test(variableDetailSrc)) { bad.push('特征详情未消费 externalServiceId') }
+
+  if (bad.length) { fail.push(`G15 用户旅程出口被破坏：${bad.join('；')}`) }
+  else { ok.push('G15 关键旅程出口已闭合（血缘/监控/陪跑/评估单号/服务完成/合同回查/接口锚点）') }
+}
+
+/* ------------------------------------------------------------------ G16 外数范围：人行征信不得回流 */
+function checkPersonalCreditScope () {
+  const offenders = walkFiles(APP, /\.(ts|vue)$/).filter((file) => {
+    const src = stripComments(fs.readFileSync(file, 'utf8'))
+    return /\bPBC\b|pbcc|人行征信|中国人民银行征信中心|PBC1001/.test(src)
+  }).map((file) => path.relative(APP, file))
+  if (offenders.length) { fail.push(`G16 人行征信链路回流到外数模块：${offenders.join(', ')}`) }
+  else { ok.push('G16 外数模块已无人行征信机构/接口/文件/落库表链路') }
+}
+
+/* ------------------------------------------------------------------ G17 外数宽表地址口径 */
+function checkWideTableAddressShape () {
+  const typeSrc = readModuleFile('modules/external-data/mock/archiveProducts.ts')
+  const archiveSrc = readModuleFile('modules/external-data/pages/Archive.vue')
+  const detailSrc = readModuleFile('modules/external-data/pages/ArchiveDetail.vue')
+  const bad = []
+  if (!/wideTableDatabase\?: string/.test(typeSrc) || !/wideTableName\?: string/.test(typeSrc)) { bad.push('ArchiveProduct 缺少宽表库名/表名字段') }
+  for (const [name, src] of [['Archive.vue', archiveSrc], ['ArchiveDetail.vue', detailSrc]]) {
+    if (!/label="宽表库名"/.test(src) || !/label="宽表表名"/.test(src)) { bad.push(`${name} 未拆成库名+表名`) }
+    if (/field="wideTableUrl"/.test(src)) { bad.push(`${name} 仍存在旧宽表地址自由文本录入`) }
+  }
+  if (bad.length) { fail.push(`G17 外数宽表地址口径回归：${bad.join('；')}`) }
+  else { ok.push('G17 外数宽表地址与数据标准表一致，由库名+表名两段组成') }
+}
+
+/* ------------------------------------------------------------------ G18 必选字段 sample_tag */
+function checkRequiredSampleTag () {
+  const pageSrc = readModuleFile('modules/external-data/pages/BacktrackPersist.vue')
+  const composableSrc = readModuleFile('modules/external-data/composables/useBacktrackPersist.ts')
+  const recordSrc = readModuleFile('modules/external-data/mock/backtrackPersist.ts')
+  const bad = []
+
+  const requiredIdx = pageSrc.indexOf('必选字段映射（')
+  const tagIdx = pageSrc.indexOf('sample_tag')
+  const csvIdx = pageSrc.indexOf('title="CSV 列名"')
+  if (requiredIdx < 0 || tagIdx < 0 || csvIdx < 0 || !(requiredIdx < tagIdx && tagIdx < csvIdx)) {
+    bad.push('sample_tag 不在必选字段区域内')
+  }
+  if (!/label: '通反样本'/.test(composableSrc) || !/value: ''/.test(composableSrc)) { bad.push('sample_tag 枚举缺少默认值或通反样本') }
+  if (!/const sampleTag = ref\(''\)/.test(composableSrc) || !/sampleTag:\s*sampleTag\.value \|\| undefined/.test(composableSrc)) { bad.push('独立 sample_tag 未写入落库记录') }
+  if (!/sampleTag\?: string/.test(recordSrc)) { bad.push('落库记录类型缺少 sampleTag') }
+  if (!/v-model="sampleTag"/.test(pageSrc)) { bad.push('sample_tag 未绑定独立下拉') }
+
+  if (bad.length) { fail.push(`G18 必选字段 sample_tag 链路不完整：${bad.join('；')}`) }
+  else { ok.push('G18 必选字段 sample_tag 默认空、可选通反样本并随批次留档') }
+}
+
 /* ------------------------------------------------------------------ 输出 */
 function main () {
   const jsonMode = process.argv.includes('--json')
@@ -522,6 +689,13 @@ function main () {
   checkBudgetOrgAlignment()
   checkSingleSources()
   checkSubjectAxesClosure()
+  checkContractProductIds()
+  checkCrossDomainAnchors()
+  checkContractFrameworkAxes()
+  checkJourneyExits()
+  checkPersonalCreditScope()
+  checkWideTableAddressShape()
+  checkRequiredSampleTag()
 
   if (jsonMode) {
     console.log(JSON.stringify({ fail, warn, ok }, null, 2))

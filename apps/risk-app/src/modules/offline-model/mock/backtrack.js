@@ -522,7 +522,7 @@ function seedBulkInputMappings(count = 700) {
       sqlWhere: "dt >= '2026-08-01' AND dt <= '2026-08-14' AND status = 'active'",
       featurePersist: false,
       // 故意保留一行口径变更前保存的历史映射（user_gender 属 ACTIVE「其他」大类且无 hasDataDt 系字段）：复制该任务时此行回「待确认关联口径」态，验证向后兼容；
-      // 注：user_income 在特征字典中是 PENDING 状态，不在创建页 ACTIVE 清单内，不会触发口径门槛，不能用作历史演示位
+      // 注：user_income 在特征清单中是 PENDING 状态，不在创建页 ACTIVE 清单内，不会触发口径门槛，不能用作历史演示位
       inputMappings: [
         { input: 'age', target: 'user_age', from: '当前模型', source: 'feature', hasDataDt: true, dateField: 'data_dt', cacheDays: 3 },
         { input: 'gender', target: 'user_gender', from: '当前模型', source: 'feature' }

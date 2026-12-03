@@ -4,7 +4,7 @@
     <div v-if="!$route.params.userId" class="search-section">
       <div class="search-header">
         <h2>客户360视图</h2>
-        <p>请输入客户ID查询客户详细信息</p>
+        <p>请输入用户ID、客户号、手机号或身份证号查询客户详细信息，借据号请选择借据号类型</p>
       </div>
 
       <!-- 搜索模式切换 -->
@@ -19,10 +19,16 @@
       <!-- 精确搜索表单（Mode 1） -->
       <div v-if="searchMode === 'exact'" class="exact-search-area">
         <a-form :model="searchForm" layout="inline" class="exact-form">
-          <a-form-item label="客户ID">
+          <a-form-item label="搜索类型">
+            <a-select v-model="searchForm.keywordType" style="width: 130px">
+              <a-option value="user">用户</a-option>
+              <a-option value="loanNo">借据号</a-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item :label="exactTypeLabel">
             <a-input
-              v-model="searchForm.userId"
-              placeholder="请输入用户ID（如：887123）"
+              v-model="searchForm.keyword"
+              :placeholder="exactPlaceholder"
               allow-clear
               @keyup.enter="handleExactSearch"
               style="width: 300px"
@@ -36,7 +42,7 @@
           </a-form-item>
         </a-form>
         <div class="search-tips">
-          <p>示例用户ID：887123、123</p>
+          <p>示例：{{ exactExample }}</p>
         </div>
       </div>
 
@@ -246,12 +252,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { IconSearch, IconInfoCircleFill } from '@arco-design/web-vue/es/icon'
 import { Message } from '@arco-design/web-vue'
-import { mockUsers, fetchUserInfo } from '../../mock/customer360'
+import { mockUsers, exactSearchCustomer, type ExactSearchKey } from '../../mock/customer360'
 import { PRODUCT_LIST } from '../../mock/products'
+
+const EXACT_TYPE_META: Record<ExactSearchKey, { label: string; placeholder: string; example: string }> = {
+  user: { label: '用户', placeholder: '请输入用户ID / 客户号 / 手机号 / 身份证号', example: '887123、C887123、13800001234、310101198901010011' },
+  userId: { label: '用户ID', placeholder: '请输入用户ID（如：887123）', example: '887123、123' },
+  phone: { label: '手机号', placeholder: '请输入完整手机号（如：13800001234）', example: '13800001234 → 138****1234' },
+  idCard: { label: '身份证号', placeholder: '请输入完整身份证号（18 位）', example: '310101198901010011 → 31010119890101****' },
+  loanNo: { label: '借据号', placeholder: '请输入借据号（如：LN20240315001）', example: 'LN20240315001、LN20240510201' }
+}
 
 const route = useRoute()
 
@@ -269,8 +283,13 @@ const jumpTimer = ref<any>(null)
 const jumpCountdown = ref(0)
 
 const searchForm = reactive({
-  userId: ''
+  keywordType: 'user' as ExactSearchKey,
+  keyword: ''
 })
+const exactTypeMeta = computed(() => EXACT_TYPE_META[searchForm.keywordType] ?? EXACT_TYPE_META.userId)
+const exactTypeLabel = computed(() => exactTypeMeta.value.label)
+const exactPlaceholder = computed(() => exactTypeMeta.value.placeholder)
+const exactExample = computed(() => exactTypeMeta.value.example)
 const fuzzyForm = reactive({
   name: '',
   idCardTail: ''
@@ -288,18 +307,19 @@ const productSearchDone = ref(false)
 
 const handleExactSearch = async () => {
   cancelJump()
-  if (!searchForm.userId.trim()) {
-    Message.warning('请输入用户ID')
+  const keyword = searchForm.keyword.trim()
+  if (!keyword) {
+    Message.warning(`请输入${exactTypeLabel.value}`)
     return
   }
 
   loading.value = true
 
   try {
-    const userInfo = await fetchUserInfo(searchForm.userId)
+    const userInfo = await exactSearchCustomer(searchForm.keywordType, keyword)
 
-    if ((userInfo as any).error) {
-      Message.error((userInfo as any).message || '查询失败')
+    if (userInfo?.error) {
+      Message.error(userInfo.message || '查询失败')
       return
     }
 
@@ -308,7 +328,7 @@ const handleExactSearch = async () => {
     await router.push({
       name: 'Customer360Detail',
       query: {
-        userId: searchForm.userId
+        userId: String(userInfo.userId)
       }
     })
   } catch (error) {

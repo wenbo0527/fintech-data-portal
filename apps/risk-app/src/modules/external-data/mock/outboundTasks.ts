@@ -41,8 +41,7 @@ export const outboundTasksMock: OutboundTask[] = [
   { id: 'OUT20260908', product: '百行-授信额度回溯', productCode: 'BH_CREDIT_QUERY', agencyCode: 'BH', requester: '贷中管理团队', sendDate: '2026-09-08', sampleCount: 96000, status: '部分返回', remark: '分两个文件返回' },
   { id: 'OUT20260912', product: '朴道-历史逾期明细', productCode: 'PD_BEHAVIOR_RISK', agencyCode: 'PD', requester: '贷中管理团队', sendDate: '2026-09-12', sampleCount: 45000, status: '已返回', remark: '' },
   { id: 'OUT20260915', product: '朴道-多头申请汇总', productCode: 'PD_IP_RISK', agencyCode: 'PD', requester: '风控策略组', sendDate: '2026-09-15', sampleCount: 68000, status: '待返回', remark: '厂商侧排队中' },
-  { id: 'OUT20260918', product: '钱塘-授信评分回溯', productCode: '', agencyCode: 'QT', requester: '模型算法组', sendDate: '2026-09-18', sampleCount: 46000, status: '已返回', remark: '钱塘路径会自动清理，需及时处理；尚无对应档案，需先新建档案' },
-  { id: 'OUT20260922', product: '人行征信-公共基础信息回溯', productCode: '', agencyCode: 'PBC', requester: '模型算法组', sendDate: '2026-09-22', sampleCount: 210000, status: '已返回', remark: '尚无对应档案，需先新建档案' },
+  { id: 'OUT20260918', product: '钱塘-授信评分回溯', productCode: 'QT_CREDIT_RISK_SCORE', agencyCode: 'QT', requester: '模型算法组', sendDate: '2026-09-18', sampleCount: 46000, status: '已返回', remark: '钱塘路径会自动清理，需及时处理；已按 ED-022 建档' },
   { id: 'OUT20260925', product: '上海数据集团-工商司法信息回溯', productCode: 'SHGJ_ENTERPRISE_JUDICIAL', agencyCode: 'SHGJ', requester: '贷中管理团队', sendDate: '2026-09-25', sampleCount: 38000, status: '待返回', remark: '' },
 ]
 

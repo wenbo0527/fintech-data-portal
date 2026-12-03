@@ -72,16 +72,6 @@ export const hiveTablesMock: HiveTableItem[] = [
   },
   {
     database: 'dw_ods',
-    table: 'ods_ext_pbcc_retro_std',
-    fullName: 'dw_ods.ods_ext_pbcc_retro_std',
-    kind: 'retro_std',
-    description: '人行征信中心-回溯标准化结果表',
-    partitionField: 'datax',
-    columnCount: 31,
-    updatedAt: '2026-09-27 02:10:00',
-  },
-  {
-    database: 'dw_ods',
     table: 'ods_ext_shgj_retro_std',
     fullName: 'dw_ods.ods_ext_shgj_retro_std',
     kind: 'retro_std',
@@ -168,7 +158,6 @@ export function recommendRetroStdTable(agencyCode: string): HiveTableItem | unde
     BH: 'ods_ext_bh_retro_std',
     PD: 'ods_ext_pd_retro_std',
     QT: 'ods_ext_qt_retro_std',
-    PBC: 'ods_ext_pbcc_retro_std',
     SHGJ: 'ods_ext_shgj_retro_std',
   }
   const table = map[agencyCode]
@@ -202,7 +191,6 @@ const RETRO_STD_COLUMN_DIFF: Record<string, { omit: string[]; extra: string[] }>
     ],
     extra: [],
   },
-  'dw_ods.ods_ext_pbcc_retro_std': { omit: [], extra: ['pbcc_acct_cnt', 'pbcc_query_cnt_24m'] },
   'dw_ods.ods_ext_shgj_retro_std': {
     omit: ['std_credit_score', 'std_risk_level_code', 'std_risk_score_v3', 'std_multiloan_idx', 'std_card_cnt'],
     extra: ['legal_case_cnt', 'q_id'],

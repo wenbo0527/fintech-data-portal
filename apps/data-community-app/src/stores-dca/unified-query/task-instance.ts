@@ -60,6 +60,8 @@ export interface TaskInstance {
     /** 调度实例 */
     durationLabel?: string
     rowCount?: number
+    /** 导入实例:写入链路(StreamLoad / 直写) */
+    loadMode?: 'stream_load' | 'direct'
   }
 }
 
@@ -84,7 +86,9 @@ const DEFAULT_TASK_FILTER = {
   keyword: '',
   type: 'all' as 'all' | 'sync' | 'schedule' | 'import',
   /** 任务级状态(对齐需求 R05 启用/停用/归档,本期暂存为启用/停用/失败/运行中/执行中) */
-  status: 'all' as string
+  status: 'all' as string,
+  datasource: 'all' as 'all' | 'hive' | 'doris',
+  creator: ''
 }
 
 /** 任务列表筛选 */
@@ -92,6 +96,10 @@ export interface TaskListFilter {
   keyword: string
   type: 'all' | 'sync' | 'schedule' | 'import'
   status: string
+  /** 导入任务目标端筛选;同步/调度任务不参与该筛选 */
+  datasource: 'all' | 'hive' | 'doris'
+  /** 创建人筛选 */
+  creator: string
 }
 
 /**
@@ -124,6 +132,14 @@ export interface TaskSummary {
   importFileName?: string
   importDelimiter?: string
   importDatasource?: string
+  importTargetDatasource?: 'hive' | 'doris'
+  /** 导入行数:写入 / 读取 */
+  importRowsWritten?: number
+  importRowsRead?: number
+  /** 覆盖写入标记 */
+  overwrite?: boolean
+  /** 创建时间;导入任务用于列表展示 */
+  createdAt?: string
   // 拓展字段:调度任务的 schedule 字段、cron 表达式
   cronExpression?: string
 }
@@ -202,14 +218,21 @@ function buildSummaryFromImport(r: {
   name: string
   fileName: string
   delimiterLabel: string
-  targetDatasource: string
+  targetDatasource: 'hive' | 'doris'
   targetDatabase: string
   targetTable: string
   runStatus: string
   creator: string
   startedAt: string
+  rowsRead: number
+  rowsWritten: number
+  writeMode: 'append' | 'overwrite'
+  createdAt: string
 }): TaskSummary {
   const map: Record<string, { text: string; color: string }> = {
+    draft: { text: '草稿', color: 'gray' },
+    queued: { text: '待执行', color: 'gray' },
+    interrupted: { text: '中断', color: 'orange' },
     success: { text: '成功', color: 'green' },
     failed: { text: '失败', color: 'red' },
     running: { text: '执行中', color: 'arcoblue' },
@@ -224,9 +247,14 @@ function buildSummaryFromImport(r: {
     statusColor: map[r.runStatus]?.color ?? 'gray',
     creator: r.creator,
     lastRunAt: r.startedAt,
+    createdAt: r.createdAt,
     importFileName: r.fileName,
     importDelimiter: r.delimiterLabel,
     importDatasource: r.targetDatasource === 'doris' ? 'Doris' : 'Hive',
+    importTargetDatasource: r.targetDatasource,
+    importRowsWritten: r.rowsWritten,
+    importRowsRead: r.rowsRead,
+    overwrite: r.writeMode === 'overwrite',
     targetTable: `${r.targetDatabase}.${r.targetTable}`
   }
 }
@@ -327,7 +355,8 @@ export const useTaskInstanceStore = defineStore('taskInstance', () => {
           sourceTable: r.fileName,
           targetTable: `${r.targetDatabase}.${r.targetTable}`,
           rowsCopied: r.rowsWritten,
-          direction: r.delimiterLabel
+          direction: r.delimiterLabel,
+          loadMode: r.loadMode
         }
       })
     }
@@ -438,9 +467,13 @@ export const useTaskInstanceStore = defineStore('taskInstance', () => {
           targetDatasource: r.targetDatasource,
           targetDatabase: r.targetDatabase,
           targetTable: r.targetTable,
-          runStatus: r.runStatus,
+          runStatus: r.draft ? 'draft' : r.runStatus,
           creator: r.creator,
-          startedAt: r.startedAt
+          startedAt: r.startedAt,
+          rowsRead: r.rowsRead,
+          rowsWritten: r.rowsWritten,
+          writeMode: r.writeMode,
+          createdAt: r.createdAt
         })
       )
     }
@@ -458,6 +491,10 @@ export const useTaskInstanceStore = defineStore('taskInstance', () => {
       .filter(t => {
         if (f.type !== 'all' && t.taskType !== f.type) return false
         if (f.status !== 'all' && t.status !== f.status) return false
+        if (f.datasource !== 'all') {
+          if (t.taskType !== 'import' || t.importTargetDatasource !== f.datasource) return false
+        }
+        if (f.creator && t.creator !== f.creator) return false
         if (kw) {
           const hay = [t.taskId, t.taskName, t.creator, t.sourceTable ?? '', t.targetTable ?? '', t.scriptName ?? '', t.importFileName ?? '', t.importDelimiter ?? '']
             .filter(Boolean)

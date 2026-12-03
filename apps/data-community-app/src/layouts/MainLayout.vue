@@ -14,7 +14,7 @@
           <template #content>
             <a-doption @click="goToApp('workbench')">
               <strong>数据社区 (DCA)</strong>
-              <div style="font-size: 12px; color: #86909c">数据发现 + 数据管理 + 数据探索</div>
+              <div style="font-size: 12px; color: #86909c">数据发现 + 数据管理 + 数据探索 + 股权管理</div>
             </a-doption>
             <a-doption @click="goToApp('mkt')">
               <strong>营销域 (MKT)</strong>
@@ -35,6 +35,7 @@
         <a-menu-item key="discovery">数据发现</a-menu-item>
         <a-menu-item key="management">数据管理</a-menu-item>
         <a-menu-item key="exploration">数据探索</a-menu-item>
+        <a-menu-item key="equity-management">股权管理</a-menu-item>
       </a-menu>
 
       <!-- 右侧:角色切换 + 用户菜单 -->
@@ -195,6 +196,7 @@ const topMenuMap: Record<string, { key: string; path: string }> = {
   'discovery':   { key: 'discovery',   path: '/discovery' },
   'management':  { key: 'management',  path: '/management' },
   'exploration': { key: 'exploration', path: '/exploration' },
+  'equity-management': { key: 'equity-management', path: '/equity-management' },
   'workbench':   { key: 'workbench',   path: '/workbench' },
 }
 
@@ -381,6 +383,11 @@ const explorationMenus = [
   ]},
 ]
 
+// ── 股权管理菜单(与数据发现/管理/探索并列的应用模块)──────
+const equityMenus = [
+  { key: 'equity-management', title: '股权管理' },
+]
+
 // ── 工作台菜单(快速入口 + 我的)────────────
 const workbenchMenus = [
   { key: 'workbench-group-quick', title: '快速入口', children: [
@@ -388,6 +395,7 @@ const workbenchMenus = [
     { key: 'exploration/customer360', title: '客户 360' },
     { key: 'discovery/asset-catalog', title: '资产目录' },
     { key: 'management/data-standard/standards', title: '数据标准' },
+    { key: 'equity-management', title: '股权管理' },
   ]},
   { key: 'workbench-group-mine', title: '我的', children: [
     { key: 'discovery/favorites', title: '我的关注' },
@@ -400,6 +408,7 @@ const allMenus: Record<string, any[]> = {
   discovery: discoveryMenus,
   management: managementMenus,
   exploration: explorationMenus,
+  'equity-management': equityMenus,
   workbench: workbenchMenus,
 }
 
@@ -407,6 +416,7 @@ const topMenuDefaultPath: Record<string, string> = {
   discovery: '/discovery',
   management: '/management',
   exploration: '/exploration',
+  'equity-management': '/equity-management',
   workbench: '/workbench',
 }
 
@@ -426,7 +436,7 @@ const currentSideMenus = computed(() => allMenus[activeTopMenu.value] || [])
 //  - 「数据探索」顶层 3 项(entry / customer360 / workflows)对所有角色可见,
 //    因为它们是「客户 360」等核心业务的入口;否则 data_engineer 这类角色
 //    完全看不到客户 360,体验割裂。子组「客户中心 / 指标看板」再按角色过滤
-const PUBLIC_TOP_MODULES = new Set(['discovery', 'workbench'])
+const PUBLIC_TOP_MODULES = new Set(['discovery', 'workbench', 'equity-management'])
 // 数据探索的顶层入口项,所有角色均可见(不依赖 shortcuts)
 const EXPLORATION_ALWAYS_ON = new Set([
   'exploration',
@@ -660,6 +670,9 @@ const NAME_BY_PATH: Record<string, string> = {
   'management/shelf/element-shelf': 'shelf-element',
   'management/shelf/batch-shelf': 'shelf-batch',
   'management/user-groups': 'user-groups',
+
+  // —— 股权管理 ——
+  'equity-management': 'equity-management',
 
   // —— 数据探索 ——
   // 2026-08-06 清理:客群/标签/事件已划归 MKT,这里不再引用它们的 key

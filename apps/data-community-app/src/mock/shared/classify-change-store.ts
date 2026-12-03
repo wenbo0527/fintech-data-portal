@@ -29,7 +29,7 @@ import { NotificationAPI } from '../api/notification'
 import type { ClassifyField, SensitivityLevel } from './classify-types'
 import type { ClassifyAuth } from './classify-permission'
 
-export type ClassifyChangeKind = 'single' | 'batch'
+export type ClassifyChangeKind = 'single' | 'batch' | 'page'
 
 /** 单个字段的变更前后快照（只装变更到的维度，未变更的维度不进单，避免噪音） */
 export interface ClassifyFieldDiff {
@@ -316,6 +316,19 @@ export const ClassifyChangeStore = {
     diffs: ClassifyFieldDiff[]; reason: string; applicant: string; applicantDept?: string; kind?: ClassifyChangeKind
   }): ClassifyChangeApply {
     if (!input.diffs.length) throw new Error('没有检测到字段变更，无需提交审批')
+    // E3 提交时兜底：进入编辑态时的在途字段只读是「前置关卡」，这里再按当前
+    // 在途单复核一次，拦住编辑期间被他人抢先落单的字段，避免同一字段重复提交。
+    const inFlight = ClassifyChangeStore.pendingOfTable(input.schema, input.tableName)
+    const occupied = input.diffs
+      .map(d => d.field_name)
+      .filter(name => inFlight.some(c => c.diffs.some(d => d.field_name === name)))
+    if (occupied.length) {
+      const detail = inFlight
+        .filter(c => c.diffs.some(d => occupied.includes(d.field_name)))
+        .map(c => `${c.id}（${CLASSIFY_STAGE_LABEL[c.status]}：${c.diffs.map(d => d.field_name).filter(n => occupied.includes(n)).join('、')}）`)
+        .join('；')
+      throw new Error(`字段 ${occupied.join('、')} 已在审批中，已被占用不能重复提交。在途单：${detail}`)
+    }
     const sys = ClassifyStore.systemById(input.systemId)
     const table = sys?.tables.find(t => t.schema === input.schema && t.table_name === input.tableName)
     const maxLevelAfter = maxLevelOfDiffs(input.diffs)

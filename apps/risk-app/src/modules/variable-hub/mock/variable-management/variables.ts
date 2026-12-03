@@ -1,3 +1,5 @@
+import type { DataOrigin, DataOriginSubType } from '@/modules/variable-hub/constants/dataSourceMap'
+
 export type VariableSourceType = 'external' | 'internal' | 'credit'
 export type VariableCategory = 'behavior' | 'credit' | 'external' | 'midloan_behavior'
 
@@ -54,6 +56,10 @@ export interface VariableAssetMock {
   createdAt?: string
   updatedAt?: string
   sourceType?: VariableSourceType
+  /** 数据来源（新枚举：外部数据 / 内部数据；未选择为空串）*/
+  dataOrigin?: DataOrigin | ''
+  /** 来源子类（新枚举，随数据来源联动；未选择为空串）*/
+  originSubType?: DataOriginSubType | ''
   sourceRefs?: VariableSourceRefs
   category?: VariableCategory
   profile?: Record<string, any>
@@ -139,31 +145,22 @@ export interface VariableAssetMock {
   varCenterHost?: string
   /** 变量中心访问 URL */
   varCenterUrl?: string
-  // ============ 模型特征底表 ============
-  /** 模型特征底表数据来源类型：HIVE / Doris */
+  // ============ 回溯关联底表（模型回溯 / 策略回溯共用同一套底表）============
+  /** 回溯底表数据来源类型：HIVE / Doris */
   modelBaseDataSourceType?: string
-  /** 模型关联底表名称（通用底表） */
+  /** 回溯底表名称（通用底表） */
   modelBaseTableName?: string
-  /** 模型关联底表对应字段 */
+  /** 回溯底表对应字段 */
   modelBaseFieldName?: string
-  /** 模型特征底表 - 月分区表名称 */
+  /** 回溯底表 - 月分区表名称 */
   modelBaseMonthlyTableName?: string
-  /** 模型特征底表 - 月分区表对应字段 */
+  /** 回溯底表 - 月分区表对应字段 */
   modelBaseMonthlyFieldName?: string
-  /** 模型特征底表 - 日分区表名称 */
+  /** 回溯底表 - 日分区表名称 */
   modelBaseDailyTableName?: string
-  /** 模型特征底表 - 日分区表对应字段 */
+  /** 回溯底表 - 日分区表对应字段 */
   modelBaseDailyFieldName?: string
-  // ============ 策略回溯关联底表 ============
-  /** 策略回溯-月分区表名称 */
-  strategyBacktrackMonthlyTableName?: string
-  /** 策略回溯-月分区表对应字段 */
-  strategyBacktrackMonthlyFieldName?: string
-  /** 策略回溯-日分区表名称 */
-  strategyBacktrackDailyTableName?: string
-  /** 策略回溯-日分区表对应字段 */
-  strategyBacktrackDailyFieldName?: string
-  /** 关联策略规则ID列表 */
+  /** 关联策略规则ID列表（策略回溯独有信息，非底表本身） */
   strategyRuleIds?: string[]
 }
 
@@ -402,7 +399,7 @@ export const variableAssets: VariableAssetMock[] = [
     varCenterTableName: 'midloan_behavior:bigtxn_cnt_30d',
     varCenterHost: 'hb-ds-4fe6f2f6-001.hbase.rds.aliyuncs.com',
     varCenterUrl: 'https://var-center.risk.internal/api/v1/variables/bigtxn_cnt_30d',
-    // ============ 模型特征底表 ============
+    // ============ 回溯关联底表（模型回溯 / 策略回溯共用）============
     modelBaseDataSourceType: 'HIVE',
     modelBaseTableName: 'risk_dw.ads_midloan_bigtxn_30d',
     modelBaseFieldName: 'big_txn_cnt_30d',
@@ -410,11 +407,6 @@ export const variableAssets: VariableAssetMock[] = [
     modelBaseMonthlyFieldName: 'big_txn_cnt_30d',
     modelBaseDailyTableName: 'risk_dw.ads_midloan_bigtxn_30d_d',
     modelBaseDailyFieldName: 'big_txn_cnt_30d',
-    // ============ 策略回溯关联底表 ============
-    strategyBacktrackMonthlyTableName: 'risk_dw.strategy_midloan_bigtxn_30d_m',
-    strategyBacktrackMonthlyFieldName: 'big_txn_cnt_30d',
-    strategyBacktrackDailyTableName: 'risk_dw.strategy_midloan_bigtxn_30d_d',
-    strategyBacktrackDailyFieldName: 'big_txn_cnt_30d',
     strategyRuleIds: ['STR-RULE-0001', 'STR-RULE-0007'],
     effectMetrics: { iv: 0.38, ks: 0.28, auc: 0.74, coverage: 0.97, lift: 15 },
     costMetrics: { pricePerCall: 0, monthlyCalls: 180000, monthlyCost: 0, costTrend: 'stable' }

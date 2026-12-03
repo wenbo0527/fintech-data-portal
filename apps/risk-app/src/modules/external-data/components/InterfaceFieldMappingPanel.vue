@@ -1,8 +1,8 @@
 <template>
   <div class="field-mapping-panel">
     <a-alert type="info" class="panel-tip">
-      上传本产品的接口字段映射表 CSV，只需维护「接口字段 → 标准落库字段」的对应关系。
-      标准字段说明由落库底表的字段注释自动带出，无需手填；撞不上底表列的接口字段选「非标准化字段」，落库时原样透传到 extraParam 列。
+      上传本产品的接口字段映射表 CSV 构建「接口字段 → 标准落库字段」对应关系；下方按标准化外数底表结构展示，
+      字段名称/列名/类型/是否必填由底表元数据带出，接口字段名称与是否变量可直接在页面编辑后保存。撞不上底表列的字段选「非标准化字段」，落库时透传到 extraParam 列。
     </a-alert>
 
     <a-descriptions :column="3" size="medium" bordered class="meta-desc">
@@ -59,33 +59,47 @@
       校验通过：{{ validation.total }} 行接口字段均有落库结论，落库服务可写入 <strong>{{ targetTable }}</strong>。
     </a-alert>
 
-    <a-table :data="rows" :loading="loading" :pagination="false" size="medium" class="mapping-table" :scroll="{ x: 1060 }">
+    <a-divider orientation="left" style="margin-top: 4px">标准化外数底表结构</a-divider>
+    <a-table :data="structureRows" :loading="loading" :pagination="false" size="medium" class="mapping-table" :scroll="{ x: 1180 }">
       <template #columns>
-        <a-table-column title="接口字段名" :width="240">
+        <a-table-column title="字段名称" :width="220">
           <template #cell="{ record }">
-            <a-input v-model="record.apiField" size="small" placeholder="如 id_no" />
+            <span :class="['std-comment', { 'std-comment--pending': record.fieldName === '—' }]">{{ record.fieldName }}</span>
           </template>
         </a-table-column>
-        <a-table-column title="标准落库字段" :width="300">
+        <a-table-column title="列名" :width="220">
           <template #cell="{ record }">
             <a-select
-              :model-value="record.stdField"
+              :model-value="record.row.stdField"
               size="small"
               :options="stdFieldOptions"
               :filter-option="filterStdOption"
-              placeholder="字段名或中文含义搜索"
+              placeholder="搜索标准落库字段"
               allow-search
               allow-clear
-              @change="(v: string) => setStdField(record, v)"
+              @change="(v: string) => setStdField(record.row, v)"
             />
           </template>
         </a-table-column>
-        <a-table-column title="标准字段说明（落库底表注释）" :width="460" ellipsis tooltip>
+        <a-table-column title="类型" :width="110">
+          <template #cell="{ record }">{{ record.type }}</template>
+        </a-table-column>
+        <a-table-column title="是否必填" :width="100" align="center">
           <template #cell="{ record }">
-            <span :class="['std-comment', { 'std-comment--pending': !record.stdField }]">{{ stdFieldComment(record.stdField) }}</span>
+            <a-tag :color="record.required ? 'red' : 'gray'" size="small">{{ record.required ? '是' : '否' }}</a-tag>
           </template>
         </a-table-column>
-        <a-table-column title="操作" :width="60" align="center">
+        <a-table-column title="接口字段名称" :width="220">
+          <template #cell="{ record }">
+            <a-input v-model="record.row.apiField" size="small" placeholder="上传映射表构建，可编辑" />
+          </template>
+        </a-table-column>
+        <a-table-column title="是否变量" :width="110" align="center">
+          <template #cell="{ record }">
+            <a-switch v-model="record.row.isVariable" size="small" />
+          </template>
+        </a-table-column>
+        <a-table-column title="操作" :width="70" align="center">
           <template #cell="{ rowIndex }">
             <a-button type="text" status="danger" size="small" @click="removeRow(rowIndex)">删除</a-button>
           </template>
@@ -129,6 +143,7 @@ const {
   loading,
   saving,
   rows,
+  structureRows,
   stdFieldOptions,
   filterStdOption,
   stdFieldComment,

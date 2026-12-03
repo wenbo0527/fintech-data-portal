@@ -154,6 +154,11 @@ const convertEdges = (edges) => {
   }))
 }
 
+// 统计某张表在指定方向上的直接关联表数量（用于展开按钮数量预告）
+const countRelations = (tbl, direction) => dataLineageConfig.filter(l =>
+  direction === 'upstream' ? l.targetTable === tbl : l.sourceTable === tbl
+).length
+
 // 根据血缘配置查找上下游表，生成新节点（替代 Math.random 随机生成）
 const generateNodes = (sourceId, direction) => {
   const sourceNode = graphData.value.nodes.find(n => n.id === sourceId)
@@ -190,6 +195,10 @@ const generateNodes = (sourceId, direction) => {
     // 应用 onlyFailed 筛选
     if (props.onlyFailed) {nodeData.taskStatus = 'failed'}
 
+    // 记录直接上下游数量（用于展开按钮数量预告与源头/末端提示）
+    nodeData.upstreamCount = countRelations(tbl, 'upstream')
+    nodeData.downstreamCount = countRelations(tbl, 'downstream')
+
     newNodes.push({
       id: nodeId,
       shape: 'lineage-node',
@@ -223,28 +232,89 @@ const generateNodes = (sourceId, direction) => {
   return { nodes: newNodes, edges: newEdges }
 }
 
-// 展开节点逻辑
+// 展开节点逻辑（已展开则折叠）
 const expandNode = (nodeId, direction) => {
   const node = graphData.value.nodes.find(n => n.id === nodeId)
   if (!node) {return}
 
-  // 如果已展开，不再处理
-  if (direction === 'left' && node.data.upstreamExpanded) {return}
-  if (direction === 'right' && node.data.downstreamExpanded) {return}
+  const expandedKey = direction === 'left' ? 'upstreamExpanded' : 'downstreamExpanded'
+
+  // 已展开：收起该方向分支
+  if (node.data[expandedKey]) {
+    collapseBranch(nodeId, direction)
+    return
+  }
 
   const dirType = direction === 'left' ? 'upstream' : 'downstream'
   const { nodes: newNodes, edges: newEdges } = generateNodes(nodeId, dirType)
 
+  if (newNodes.length === 0) {return}
+
   graphData.value.nodes.push(...newNodes)
   graphData.value.edges.push(...newEdges)
 
-  if (direction === 'left') {
-    node.data.upstreamExpanded = true
-  } else {
-    node.data.downstreamExpanded = true
+  node.data[expandedKey] = true
+
+  render(nodeId)
+}
+
+// 沿指定方向收集分支子树（不含锚点与主节点）
+const collectSubtree = (nodeId, direction) => {
+  const subtree = new Set()
+  const queue = [nodeId]
+  while (queue.length) {
+    const cur = queue.shift()
+    graphData.value.edges.forEach(edge => {
+      const s = edge.source.cell
+      const t = edge.target.cell
+      const next = direction === 'right' ? (s === cur ? t : null) : (t === cur ? s : null)
+      if (next && next !== nodeId && !next.startsWith('main-') && !subtree.has(next)) {
+        subtree.add(next)
+        queue.push(next)
+      }
+    })
+  }
+  return subtree
+}
+
+// 折叠锚点节点某一方向的分支：移除子树中无外部依赖的节点及其连边
+const collapseBranch = (nodeId, direction) => {
+  const candidates = collectSubtree(nodeId, direction)
+  if (candidates.size === 0) {return}
+
+  const removed = new Set()
+  graphData.value.nodes.forEach(node => {
+    const id = node.id
+    if (!candidates.has(id)) {return}
+    // 该节点若还有其他保留的邻居（如被其他分支共享），则不移除
+    let hasOutsideNeighbor = false
+    graphData.value.edges.forEach(edge => {
+      const s = edge.source.cell
+      const t = edge.target.cell
+      if (direction === 'right') {
+        if (t === id && s !== nodeId && !candidates.has(s)) {hasOutsideNeighbor = true}
+      } else {
+        if (s === id && t !== nodeId && !candidates.has(t)) {hasOutsideNeighbor = true}
+      }
+    })
+    if (!hasOutsideNeighbor) {removed.add(id)}
+  })
+
+  graphData.value.nodes = graphData.value.nodes.filter(n => !removed.has(n.id))
+  graphData.value.edges = graphData.value.edges.filter(e =>
+    !removed.has(e.source.cell) && !removed.has(e.target.cell)
+  )
+
+  const anchor = graphData.value.nodes.find(n => n.id === nodeId)
+  if (anchor) {
+    if (direction === 'left') {
+      anchor.data.upstreamExpanded = false
+    } else {
+      anchor.data.downstreamExpanded = false
+    }
   }
 
-  render()
+  render(nodeId)
 }
 
 // 自动展开所有未展开节点一层（用于 layers prop）
@@ -299,6 +369,14 @@ provide('navigateToDetail', navigateToDetail)
 // 初始化数据（使用结构化 mock 数据，替代 Math.random）
 const initData = () => {
   const raw = toGraphData(dataLineageConfig, props.tableName, true, true)
+
+  // 补充直接上下游数量（用于展开按钮数量预告与源头/末端提示）
+  raw.nodes.forEach(n => {
+    if (n.data && n.data.label) {
+      n.data.upstreamCount = countRelations(n.data.label, 'upstream')
+      n.data.downstreamCount = countRelations(n.data.label, 'downstream')
+    }
+  })
 
   // 应用 onlyFailed 筛选
   if (props.onlyFailed) {
@@ -361,7 +439,11 @@ const initGraph = () => {
     container: canvasContainer.value,
     grid: true,
     mousewheel: {
-      enabled: false
+      enabled: true,
+      modifiers: null,
+      factor: 1.1,
+      maxScale: 3,
+      minScale: 0.2
     },
     connecting: {
       enabled: false,
@@ -410,14 +492,20 @@ const initGraph = () => {
   })
 }
 
-const render = () => {
+const render = (anchorId) => {
   if (!graph.value) {return}
   if (graphData.value.nodes.length === 0) {
     initData()
   }
   const layoutData = layout()
   graph.value.fromJSON(layoutData)
-  graph.value.centerContent()
+  // 优先定位到展开/折叠的锚点节点，保持用户视口上下文
+  const anchorCell = anchorId ? graph.value.getCellById(anchorId) : null
+  if (anchorCell) {
+    graph.value.centerCell(anchorCell)
+  } else {
+    graph.value.centerContent()
+  }
 }
 
 // 监听筛选条件变化（统一 watcher，删除了重复的第二个）

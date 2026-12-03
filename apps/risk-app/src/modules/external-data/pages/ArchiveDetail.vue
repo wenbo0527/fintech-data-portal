@@ -9,42 +9,37 @@
         <div class="title-section">
           <div class="title-wrapper">
             <h1 class="title">{{ header.name }}</h1>
-            <a-tag :color="statusColor(header.status)" class="status-tag" size="medium">{{ statusLabel(header.status) }}</a-tag>
           </div>
+          <!-- 顶部只保留：接口编号、产品分类、数源种类/分类、合作机构、供应商、当前状态、数据管理人、描述、单价 -->
           <a-descriptions :column="{ xs: 1, sm: 2, md: 3, lg: 4 }" class="header-info" :label-style="{ 'color': 'var(--color-text-3)' }" :value-style="{ 'font-weight': 500 }">
-            <a-descriptions-item label="产品编码">{{ header.code || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="接口编号">{{ header.interfaceNo || '待补充' }}</a-descriptions-item>
+            <a-descriptions-item label="产品分类">{{ header.productCategory || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="数源种类">{{ header.dataType || '—' }}</a-descriptions-item>
+            <a-descriptions-item label="数源分类">{{ header.dataCategory || '—' }}</a-descriptions-item>
             <a-descriptions-item label="合作机构">{{ header.cooperationOrg || '—' }}</a-descriptions-item>
             <a-descriptions-item label="供应商"><a-tag size="small" bordered>{{ header.supplier || '—' }}</a-tag></a-descriptions-item>
-            <a-descriptions-item label="外数类型"><a-tag color="arcoblue" size="small">{{ header.externalDataType || '—' }}</a-tag></a-descriptions-item>
-            <a-descriptions-item label="产品分类">{{ header.productCategory || '—' }}</a-descriptions-item>
-            <!-- R30：档案负责人（业务）与数据管理人（技术）是两个独立角位，不得用一个字符串顶替 -->
-            <a-descriptions-item label="档案负责人">{{ header.archiveOwner || '待补充' }}</a-descriptions-item>
+            <a-descriptions-item label="当前状态"><a-tag :color="statusColor(header.status)" size="small">{{ statusLabel(header.status) }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="数据管理人">{{ header.dataManager || '待补充' }}</a-descriptions-item>
-            <!-- R31：接口编号为档案核心字段，全类型都展示；为空按 R10 显示「待补充」 -->
-            <a-descriptions-item label="接口编号">{{ header.interfaceNo || '待补充' }}</a-descriptions-item>
-            <!-- R37/R131：接口状态与档案业务状态是两个独立字段，这里只读接口状态 -->
-            <a-descriptions-item label="接口状态">
-              <a-tag size="small" :color="header.interfaceStatus === 'online' ? 'green' : header.interfaceStatus === 'offline' ? 'gray' : 'orangered'">{{ interfaceStatusLabel }}</a-tag>
-            </a-descriptions-item>
-
-            <!-- 批量/回溯型才有落库环节（口径与 isPersistedType 一致） -->
-            <template v-if="hasPersist">
-              <a-descriptions-item label="样本表名">{{ header.sampleTableName || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="落库目标表">{{ header.targetTable || '待补充' }}</a-descriptions-item>
-            </template>
-            <template v-else>
-              <a-descriptions-item label="接口名">{{ header.interfaceName || '—' }}</a-descriptions-item>
-            </template>
-
-            <a-descriptions-item label="描述" :span="2"><span class="description-text">{{ header.description || '—' }}</span></a-descriptions-item>
+            <a-descriptions-item label="单价">{{ header.price ? `${header.price}元/次` : '—' }}</a-descriptions-item>
+            <a-descriptions-item label="描述" :span="4"><span class="description-text">{{ header.description || '—' }}</span></a-descriptions-item>
           </a-descriptions>
         </div>
         <div class="actions">
-          <a-button @click="goBackList"><template #icon><IconArrowLeft /></template>返回档案</a-button>
-          <!-- 档案发布后要把数据用起来，下一站是台账与任务：补两个跳去风险要素侧的出口 -->
-          <a-button @click="goLedgerRegister">登记为特征</a-button>
-          <a-button @click="goTaskCenter">发起周期评估</a-button>
-          <a-button type="primary" @click="openEdit"><template #icon><IconEdit /></template>编辑档案</a-button>
+          <a-space :size="8">
+            <a-button type="text" @click="goBackList"><template #icon><IconArrowLeft /></template>返回档案</a-button>
+            <a-divider direction="vertical" />
+            <!-- 档案发布后要把数据用起来，下一站是台账与任务：补两个跳去风险要素侧的出口 -->
+            <a-button @click="goLedgerRegister">登记为特征</a-button>
+            <a-button @click="goTaskCenter">发起周期评估</a-button>
+            <a-dropdown @select="(key: any) => openEdit(key as EditMode)">
+              <a-button type="primary"><template #icon><IconEdit /></template>编辑档案<IconDown /></a-button>
+              <template #content>
+                <a-doption value="basic">编辑基本信息</a-doption>
+                <a-doption value="interface">编辑接口信息</a-doption>
+                <a-doption value="storage">编辑数据存储与血缘</a-doption>
+              </template>
+            </a-dropdown>
+          </a-space>
         </div>
       </div>
     </div>
@@ -52,54 +47,52 @@
       <a-tabs v-model:active-key="activeTab" class="detail-tabs">
         <!-- 1. 产品基础信息 -->
         <a-tab-pane key="basic" title="产品基础信息">
+          <!-- 接口基本信息已并入基本属性，不再单独成卡 -->
           <a-card class="detail-card" title="基本属性" :bordered="false"><a-descriptions :column="2" :data="productBasic" /></a-card>
-          
-          <!-- 在线实时调用无落库环节，仅展示接口基本信息 -->
-          <template v-if="isRealtime">
-            <a-card class="detail-card" title="接口基本信息" :bordered="false" style="margin-top: 16px;"><a-descriptions :column="2" :data="onlineApiInfo" /></a-card>
-          </template>
-          
+
           <!-- 批量/回溯型展示离线调用信息 -->
           <template v-if="hasPersist">
-            <a-card class="detail-card" title="离线调用信息" :bordered="false" style="margin-top: 16px;"><a-descriptions :column="2" :data="offlineCallInfo" /></a-card>
+            <a-card class="detail-card" title="离线调用信息" :bordered="false"><a-descriptions :column="2" :data="offlineCallInfo" /></a-card>
           </template>
 
-          <a-card class="detail-card" title="附加信息" :bordered="false" style="margin-top: 16px;"><a-descriptions :column="2" :data="productExtra" /></a-card>
         </a-tab-pane>
 
         <!-- 2. 管理信息 -->
         <a-tab-pane key="management" title="管理信息">
-          <a-card class="detail-card" title="生命周期阶段" :bordered="false">
-            <a-descriptions :column="2" :data="lifecycleHeader" />
-            <a-divider style="margin: 12px 0" />
-            <a-table :data="lifecycleStages" :pagination="false">
+          <a-card class="detail-card" title="外数价格清单" :bordered="false">
+            <a-alert type="info" style="margin-bottom: 16px;">
+              当前有效单价：<strong>{{ formatUnitPrice(activePrice?.unitPrice ?? header.price) }}</strong>
+              <span v-if="activePrice">（来源：{{ activePrice.contractName }} · {{ activePrice.contractNo }}）</span>
+              <span v-else>（来源：档案登记单价）</span>
+              ；可在下方选择历史合同签约价，或在「编辑档案 - 基础信息」中手工调整。
+            </a-alert>
+            <a-table :data="priceList" :pagination="false" :scroll="{ x: 'max-content' }">
               <template #columns>
-                <a-table-column title="阶段" data-index="stage" :width="160" />
-                <a-table-column title="状态" :width="120">
-                  <template #cell="{ record }"><a-tag :color="progressColor(record.status)">{{ progressLabel(record.status) }}</a-tag></template>
+                <a-table-column title="当前有效" :width="100">
+                  <template #cell="{ record }">
+                    <a-radio :model-value="activePriceKey" :value="record.key" @change="setCurrentPrice(record)">
+                      <span v-if="activePriceKey === record.key">有效</span>
+                    </a-radio>
+                  </template>
                 </a-table-column>
-                <a-table-column title="开始时间" data-index="startDate" :width="160" />
-                <a-table-column title="结束时间" data-index="endDate" :width="160" />
-                <a-table-column title="描述" data-index="description" />
+                <a-table-column title="合同编号" data-index="contractNo" :width="140" />
+                <a-table-column title="合同名称" data-index="contractName" :width="220" />
+                <a-table-column title="签订日期" data-index="signDate" :width="120" />
+                <a-table-column title="有效期至" data-index="validUntil" :width="120" />
+                <a-table-column title="签约单价" :width="120">
+                  <template #cell="{ record }">{{ formatUnitPrice(record.unitPrice) }}</template>
+                </a-table-column>
+                <a-table-column title="计价方式" data-index="billingType" :width="110" />
+                <a-table-column title="合同状态" :width="100">
+                  <template #cell="{ record }"><a-tag :color="record.inEffect ? 'green' : 'gray'" size="small">{{ record.inEffect ? '有效' : '已失效' }}</a-tag></template>
+                </a-table-column>
+                <a-table-column title="备注" data-index="remark" />
               </template>
-              <template #empty><a-empty description="暂无阶段数据" /></template>
+              <template #empty><a-empty description="暂无关联合同的签约价格，可在编辑档案中手工设置单价" /></template>
             </a-table>
           </a-card>
 
-          <a-card class="detail-card" title="效果监控" :bordered="false" style="margin-top: 16px;">
-            <a-descriptions :column="2" :data="effectSummary" />
-            <a-divider style="margin: 12px 0" />
-            <a-table :data="monitorRows" :pagination="false">
-              <template #columns>
-                <a-table-column title="月份" data-index="month" :width="120" />
-                <a-table-column title="预算剩余(%)" data-index="budgetPct" :width="140" />
-                <a-table-column title="实际剩余(%)" data-index="actualPct" :width="140" />
-              </template>
-              <template #empty><a-empty description="暂无监控数据" /></template>
-            </a-table>
-          </a-card>
-
-          <a-card class="detail-card" title="商务合同" :bordered="false" style="margin-top: 16px;">
+          <a-card class="detail-card" title="商务合同" :bordered="false">
             <div style="margin-bottom: 16px; font-weight: 600; font-size: 14px;">合同概览</div>
             <a-descriptions :column="2">
               <a-descriptions-item label="累计补充金额">{{ formatCurrency(contractInfo.totalSupplementAmount) }}</a-descriptions-item>
@@ -153,67 +146,33 @@
           </a-card>
         </a-tab-pane>
 
-        <!-- 3. 产品入参 -->
-        <a-tab-pane key="inputs" title="产品入参">
-          <a-card class="detail-card" :bordered="false">
-            <a-table :columns="inputColumns" :data="inputParams" :pagination="false" />
+        <!-- 3. 接口入参/出参与调用样本准备：共享在线/离线切换，避免重复切换与对照困难 -->
+        <a-tab-pane key="ioParams" title="接口与样本准备">
+          <div class="sample-mode-bar">
+            <a-radio-group v-model="serviceMode" type="button" size="medium">
+              <a-radio value="online">在线匹配调用</a-radio>
+              <a-radio value="offline">离线回溯</a-radio>
+            </a-radio-group>
+            <span class="sample-mode-tip">{{ serviceModeTip }}</span>
+          </div>
+          <a-card class="detail-card" :bordered="false" :title="serviceMode === 'online' ? '接口入参' : '回溯入参'">
+            <template #extra><a-button type="text" size="small" @click="openIoDrawer('input')">查看详情</a-button></template>
+            <a-table :columns="inputColumns" :data="visibleInputParams" :pagination="false" />
           </a-card>
-        </a-tab-pane>
-
-        <!-- 4. 产品出参 -->
-        <a-tab-pane key="outputs" title="产品出参">
-          <a-card class="detail-card" :bordered="false">
-            <a-table :columns="outputColumns" :data="outputParams" :pagination="false" />
+          <a-card class="detail-card" :bordered="false" :title="serviceMode === 'online' ? '接口出参' : '回溯出参'">
+            <template #extra><a-button type="text" size="small" @click="openIoDrawer('output')">查看详情</a-button></template>
+            <a-table :columns="outputColumns" :data="visibleOutputParams" :pagination="false" />
           </a-card>
-        </a-tab-pane>
-
-        <!-- 5. 落库字段映射 -->
-        <a-tab-pane key="fieldMapping" title="落库字段映射">
-          <InterfaceFieldMappingPanel
-            :product-code="dataId"
-            :product-name="header.name || ''"
-            :supplier="header.supplier || ''"
-            :target-table="header.targetTable || ''"
-          />
-        </a-tab-pane>
-
-        <!-- 6. 离线落库信息 -->
-        <a-tab-pane key="storage" title="离线落库信息">
-          <template v-if="storageTables.length">
-            <a-alert style="margin-bottom: 16px;">
-              此外部数据由于接口出参的复杂性或业务要求，返回数据被分别落入以下 {{ storageTables.length }} 张物理表中。
-            </a-alert>
-            <a-row :gutter="16">
-              <a-col :span="12" v-for="(table, index) in storageTables" :key="index">
-                <a-card class="detail-card" :title="table.name" :bordered="true" style="margin-bottom: 16px; background-color: var(--color-fill-1);">
-                  <template #extra>
-                    <a-space>
-                      <a-button type="text" size="small" @click="viewTableFields(table.name)">查看表结构</a-button>
-                      <a-button type="text" size="small" @click="viewDataLineage(table.name)">分析血缘</a-button>
-                    </a-space>
-                  </template>
-                  <a-descriptions :column="1" :label-style="{ 'color': 'var(--color-text-3)' }">
-                    <a-descriptions-item label="表描述">{{ table.description || '—' }}</a-descriptions-item>
-                    <a-descriptions-item label="存储出参范围">{{ table.fieldsRange || '—' }}</a-descriptions-item>
-                    <a-descriptions-item label="更新策略">{{ table.updateStrategy || '—' }}</a-descriptions-item>
-                  </a-descriptions>
-                </a-card>
-              </a-col>
-            </a-row>
-          </template>
-          <!-- 未配置落库表时给空态，不再凭空造出 main / detail 两张表（R75） -->
-          <a-card v-else class="detail-card">
-            <a-empty :description="hasPersist ? '尚未配置落库目标表，请在「编辑档案 - 数据存储与血缘」中补充' : '该产品为在线实时调用，无落库环节'" />
-          </a-card>
-        </a-tab-pane>
-
-        <!-- 7. 调用样本准备相关信息 -->
-        <a-tab-pane key="sample" title="调用样本准备信息">
-          <template v-if="sampleTemplates.length > 0">
-            <a-card class="detail-card" v-for="template in sampleTemplates" :key="template.id" style="margin-bottom: 16px;">
-              <div style="margin-bottom: 16px; font-weight: 600; font-size: 16px; display: flex; justify-content: space-between;">
+          <a-divider orientation="left" style="margin: 16px 0 8px">调用样本准备</a-divider>
+          <div class="sample-mode-tip" style="margin-bottom: 12px;">{{ sampleModeTip }}</div>
+          <template v-if="visibleSampleTemplates.length > 0">
+            <a-card class="detail-card" v-for="template in visibleSampleTemplates" :key="template.id" style="margin-bottom: 16px;">
+              <div style="margin-bottom: 16px; font-weight: 600; font-size: 16px; display: flex; justify-content: space-between; align-items: center;">
                 <span>{{ template.name }} <a-tag color="blue" style="margin-left: 8px;">{{ template.serviceType }}</a-tag></span>
-                <span style="font-size: 12px; font-weight: 400; color: var(--color-text-3);">更新时间: {{ template.updateTime }}</span>
+                <a-space>
+                  <span style="font-size: 12px; font-weight: 400; color: var(--color-text-3);">更新时间: {{ template.updateTime }}</span>
+                  <a-button type="primary" size="small" @click="openSampleTemplate(template)">查看模板准备</a-button>
+                </a-space>
               </div>
               <a-tabs default-active-key="field" type="rounded" size="small">
                 <a-tab-pane key="field" title="字段命名校验">
@@ -250,8 +209,55 @@
             </a-card>
           </template>
           <a-card class="detail-card" v-else>
-            <a-empty description="暂无关联的服务校验模板" />
+            <a-empty :description="serviceMode === 'online' ? '暂无在线匹配调用的样本准备模板' : '暂无离线回溯的样本准备模板'" />
           </a-card>
+        </a-tab-pane>
+
+        <!-- 5. 离线落库信息（含标准化底表结构与落库字段映射） -->
+        <a-tab-pane key="storage" title="离线落库信息">
+          <template v-if="storageTables.length">
+            <a-alert style="margin-bottom: 16px;">
+              此外部数据由于接口出参的复杂性或业务要求，返回数据被分别落入以下 {{ storageTables.length }} 张物理表中。
+            </a-alert>
+            <a-row :gutter="16">
+              <a-col :span="12" v-for="(table, index) in storageTables" :key="index">
+                <a-card class="detail-card" :title="table.name" :bordered="true" style="margin-bottom: 16px; background-color: var(--color-fill-1);">
+                  <template #extra>
+                    <a-space>
+                      <a-button type="text" size="small" @click="viewTableFields(table.name)">查看表结构</a-button>
+                      <a-button type="text" size="small" @click="viewDataLineage(table.name)">分析血缘</a-button>
+                    </a-space>
+                  </template>
+                  <a-descriptions :column="1" :label-style="{ 'color': 'var(--color-text-3)' }">
+                    <a-descriptions-item label="表描述">{{ table.description || '—' }}</a-descriptions-item>
+                    <a-descriptions-item label="存储出参范围">{{ table.fieldsRange || '—' }}</a-descriptions-item>
+                    <a-descriptions-item label="更新策略">{{ table.updateStrategy || '—' }}</a-descriptions-item>
+                  </a-descriptions>
+                </a-card>
+              </a-col>
+            </a-row>
+          </template>
+          <!-- 未配置落库表时给空态，不再凭空造出 main / detail 两张表（R75） -->
+          <a-card v-else class="detail-card">
+            <a-empty :description="hasPersist ? '尚未配置落库目标表，请在「编辑档案 - 数据存储与血缘」中补充' : '该产品为在线实时调用，无落库环节'" />
+          </a-card>
+          <a-divider orientation="left" style="margin-top: 8px">落库字段映射</a-divider>
+          <InterfaceFieldMappingPanel
+            :product-code="dataId"
+            :product-name="header.name || ''"
+            :supplier="header.supplier || ''"
+            :target-table="header.targetTable || ''"
+          />
+        </a-tab-pane>
+
+        <!-- 服务记录：服务场景入口发起的在线调用 / 离线回溯 -->
+        <a-tab-pane key="serviceRecords" title="服务记录">
+          <ServiceRecordsPanel
+            :product-id="dataId"
+            :product-code="header.productCode || header.code || ''"
+            :interface-no="header.interfaceNo || ''"
+            :product-name="header.name || ''"
+          />
         </a-tab-pane>
 
         <!-- 8. 效果评估 -->
@@ -281,7 +287,7 @@
             </a-table>
           </a-card>
 
-          <a-card class="detail-card" title="外数效果分析" :bordered="false" style="margin-top: 16px;">
+          <a-card class="detail-card" title="外数效果分析" :bordered="false">
             <a-table :columns="evalEffectColumns" :data="evalEffectTableData" :pagination="false" :scroll="{ x: 'max-content' }">
               <template #empty><a-empty description="暂无效果数据" /></template>
             </a-table>
@@ -289,20 +295,20 @@
         </a-tab-pane>
       </a-tabs>
     </div>
-    <a-modal v-model:visible="editVisible" title="编辑档案" :width="800" :footer="false" :mask-closable="false">
-      <a-steps :current="currentStep" style="margin-bottom: 24px" small>
-        <a-step title="基础信息" />
-        <a-step title="接口配置" />
-        <a-step title="数据存储与血缘" />
-      </a-steps>
-
+    <a-drawer
+      v-model:visible="editVisible"
+      :title="editDrawerTitle"
+      :width="820"
+      :footer="false"
+      :mask-closable="false"
+    >
       <a-form :model="editForm" layout="vertical">
-        <!-- 步骤1：基础信息 -->
-        <div v-show="currentStep === 1">
+        <!-- 编辑基本信息 -->
+        <template v-if="editMode === 'basic'">
           <a-row :gutter="16">
             <a-col :span="8">
-              <a-form-item field="name" label="外数名称" required>
-                <a-input v-model="editForm.name" placeholder="请输入外数名称" />
+              <a-form-item field="name" label="数源名称" required>
+                <a-input v-model="editForm.name" placeholder="请输入数源名称" />
               </a-form-item>
             </a-col>
             <a-col :span="8">
@@ -317,15 +323,17 @@
               </a-form-item>
             </a-col>
             <a-col :span="8">
+              <a-form-item field="externalDataType" label="调用方式" required>
+                <a-select v-model="editForm.externalDataType" placeholder="请选择调用方式">
+                  <a-option v-for="t in EXTERNAL_DATA_TYPES" :key="t" :value="t">{{ t }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
               <!-- R129：档案状态由业务事件写入，普通编辑不得改状态，这里只读展示当前值 -->
               <a-form-item field="status" label="当前状态">
                 <a-tag :color="statusColor(editForm.status)" size="large">{{ statusLabel(editForm.status) }}</a-tag>
                 <div style="margin-top: 4px; font-size: 12px; color: var(--color-text-3);">状态由业务事件驱动，不可人工修改</div>
-              </a-form-item>
-            </a-col>
-            <a-col :span="8">
-              <a-form-item field="archiveOwner" label="档案负责人">
-                <a-input v-model="editForm.archiveOwner" placeholder="业务负责人姓名" />
               </a-form-item>
             </a-col>
             <a-col :span="8">
@@ -334,34 +342,63 @@
               </a-form-item>
             </a-col>
             <a-col :span="8">
-              <a-form-item field="interfaceNo" label="接口编号">
-                <a-input v-model="editForm.interfaceNo" placeholder="如 IF-2026-001，先签协议后引入可暂不填" />
+              <a-form-item field="dataType" label="数源种类" required>
+                <a-select v-model="editForm.dataType" placeholder="请选择数源种类" @change="onDetailDataTypeChange">
+                  <a-option v-for="t in DATA_SOURCE_TYPES" :key="t" :value="t">{{ t }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
+              <a-form-item field="dataCategory" label="数源分类">
+                <a-select v-model="editForm.dataCategory" placeholder="请选择数源分类" :disabled="!editForm.dataType">
+                  <a-option v-for="c in dataSourceCategoriesOf(editForm.dataType)" :key="c" :value="c">{{ c }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
+              <a-form-item field="unitPrice" label="单价（元/次）">
+                <a-input-number v-model="editForm.unitPrice" :min="0" :precision="4" style="width: 100%" placeholder="默认取合同签约价" />
+                <template #extra>
+                  <div style="font-size: 12px; color: var(--color-text-3); margin-top: 4px;">默认取管理合同签约价，可手工调整</div>
+                </template>
               </a-form-item>
             </a-col>
             <a-col :span="24">
-              <a-form-item field="usageScene" label="使用场景" required>
-                <a-textarea v-model="editForm.usageScene" placeholder="请详细描述该数据的使用场景" />
-              </a-form-item>
-            </a-col>
-            <a-col :span="24">
-              <a-form-item field="description" label="描述" required>
-                <a-textarea v-model="editForm.description" placeholder="请详细描述该数据" />
+              <!-- 描述为唯一文本维护入口，业务分类走上面的数源种类/数源分类 -->
+              <a-form-item field="description" label="描述">
+                <a-textarea v-model="editForm.description" placeholder="请补充该数源的描述与用途（选填）" :auto-size="{ minRows: 2, maxRows: 4 }" />
               </a-form-item>
             </a-col>
             <a-col :span="24">
               <a-form-item field="tags" label="标签">
-                <a-input-tag v-model="editForm.tags" placeholder="输入后回车添加标签" allow-clear />
+                <a-select v-model="editForm.tags" multiple allow-create placeholder="选择或输入标签（回车自定义）" :options="tagOptions" style="width: 100%" />
               </a-form-item>
             </a-col>
           </a-row>
-        </div>
+        </template>
 
-        <!-- 步骤2：接口配置 -->
-        <div v-show="currentStep === 2">
+        <!-- 编辑接口信息 -->
+        <template v-if="editMode === 'interface'">
+          <a-alert type="info" style="margin-bottom: 16px;">
+            接口信息选填；选择接口号后自动带出接口地址、请求方式与入参出参，带出后只读不可修改；如需调整请先到接口档案变更。未选接口号时可手工填写。
+          </a-alert>
           <a-row :gutter="16">
+            <a-col :span="8">
+              <a-form-item field="interfaceNo" label="接口号">
+                <a-select
+                  v-model="editForm.interfaceNo"
+                  placeholder="选择接口号自动带出"
+                  allow-clear
+                  allow-create
+                  allow-search
+                  :options="interfaceNoOptions"
+                  @change="applyInterfaceProfile"
+                />
+              </a-form-item>
+            </a-col>
             <a-col :span="16">
-              <a-form-item field="apiUrl" label="接口地址" required>
-                <a-select v-model="editForm.apiUrl" placeholder="请选择或输入 API 接口地址" allow-create allow-search>
+              <a-form-item field="apiUrl" label="接口地址">
+                <a-select v-model="editForm.apiUrl" placeholder="请选择或输入接口地址" allow-create allow-search :disabled="interfaceLocked">
                   <a-option value="https://api.provider.com/v1/query">https://api.provider.com/v1/query (默认查询)</a-option>
                   <a-option value="https://api.provider.com/v2/auth">https://api.provider.com/v2/auth (身份核验)</a-option>
                   <a-option value="https://api.provider.com/v1/batch">https://api.provider.com/v1/batch (批量接口)</a-option>
@@ -369,8 +406,8 @@
               </a-form-item>
             </a-col>
             <a-col :span="8">
-              <a-form-item field="requestMethod" label="请求方式" required>
-                <a-select v-model="editForm.requestMethod" placeholder="选择请求方式">
+              <a-form-item field="requestMethod" label="请求方式">
+                <a-select v-model="editForm.requestMethod" placeholder="选择请求方式" :disabled="interfaceLocked">
                   <a-option value="GET">GET</a-option>
                   <a-option value="POST">POST</a-option>
                 </a-select>
@@ -381,29 +418,39 @@
           <a-divider orientation="left" style="margin-top: 0">数据要素模型</a-divider>
           <div style="margin-bottom: 16px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <span><strong>入参定义</strong></span>
-              <a-button type="outline" size="small" @click="addInputParam">添加参数</a-button>
+              <span><strong>入参定义</strong><a-tag v-if="interfaceLocked" color="gray" size="small" style="margin-left: 8px;">接口带出 · 只读</a-tag></span>
+              <a-button v-if="!interfaceLocked" type="outline" size="small" @click="addInputParam">添加参数</a-button>
             </div>
             <a-table :data="editForm.inputParams" :pagination="false" size="small">
               <template #columns>
                 <a-table-column title="参数名">
-                  <template #cell="{ record }"><a-input v-model="record.name" size="small" /></template>
+                  <template #cell="{ record }">
+                    <a-input v-if="!interfaceLocked" v-model="record.name" size="small" />
+                    <span v-else>{{ record.name }}</span>
+                  </template>
                 </a-table-column>
                 <a-table-column title="类型">
                   <template #cell="{ record }">
-                    <a-select v-model="record.type" size="small">
+                    <a-select v-if="!interfaceLocked" v-model="record.type" size="small">
                       <a-option value="string">String</a-option>
                       <a-option value="number">Number</a-option>
                     </a-select>
+                    <span v-else>{{ record.type }}</span>
                   </template>
                 </a-table-column>
                 <a-table-column title="必填">
-                  <template #cell="{ record }"><a-switch v-model="record.required" size="small" /></template>
+                  <template #cell="{ record }">
+                    <a-switch v-if="!interfaceLocked" v-model="record.required" size="small" />
+                    <span v-else>{{ record.required ? '是' : '否' }}</span>
+                  </template>
                 </a-table-column>
                 <a-table-column title="是否为要素">
-                  <template #cell="{ record }"><a-switch v-model="record.isElement" size="small" /></template>
+                  <template #cell="{ record }">
+                    <a-switch v-if="!interfaceLocked" v-model="record.isElement" size="small" />
+                    <span v-else>{{ record.isElement ? '是' : '否' }}</span>
+                  </template>
                 </a-table-column>
-                <a-table-column title="操作" :width="80">
+                <a-table-column v-if="!interfaceLocked" title="操作" :width="80">
                   <template #cell="{ rowIndex }"><a-button type="text" status="danger" size="small" @click="removeInputParam(rowIndex)">删除</a-button></template>
                 </a-table-column>
               </template>
@@ -412,64 +459,97 @@
 
           <div style="margin-bottom: 16px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <span><strong>出参定义</strong></span>
-              <a-button type="outline" size="small" @click="addOutputParam">添加参数</a-button>
+              <span><strong>出参定义</strong><a-tag v-if="interfaceLocked" color="gray" size="small" style="margin-left: 8px;">接口带出 · 只读</a-tag></span>
+              <a-button v-if="!interfaceLocked" type="outline" size="small" @click="addOutputParam">添加参数</a-button>
             </div>
             <a-table :data="editForm.outputParams" :pagination="false" size="small">
               <template #columns>
                 <a-table-column title="参数名">
-                  <template #cell="{ record }"><a-input v-model="record.name" size="small" /></template>
+                  <template #cell="{ record }">
+                    <a-input v-if="!interfaceLocked" v-model="record.name" size="small" />
+                    <span v-else>{{ record.name }}</span>
+                  </template>
                 </a-table-column>
                 <a-table-column title="类型">
                   <template #cell="{ record }">
-                    <a-select v-model="record.type" size="small">
+                    <a-select v-if="!interfaceLocked" v-model="record.type" size="small">
                       <a-option value="string">String</a-option>
                       <a-option value="number">Number</a-option>
                       <a-option value="boolean">Boolean</a-option>
                     </a-select>
+                    <span v-else>{{ record.type }}</span>
                   </template>
                 </a-table-column>
                 <a-table-column title="描述">
-                  <template #cell="{ record }"><a-input v-model="record.description" size="small" /></template>
+                  <template #cell="{ record }">
+                    <a-input v-if="!interfaceLocked" v-model="record.description" size="small" />
+                    <span v-else>{{ record.description || '—' }}</span>
+                  </template>
                 </a-table-column>
-                <a-table-column title="操作" :width="80">
+                <a-table-column v-if="!interfaceLocked" title="操作" :width="80">
                   <template #cell="{ rowIndex }"><a-button type="text" status="danger" size="small" @click="removeOutputParam(rowIndex)">删除</a-button></template>
                 </a-table-column>
               </template>
             </a-table>
           </div>
-        </div>
+        </template>
 
-        <!-- 步骤3：数据存储与血缘 -->
-        <div v-show="currentStep === 3">
-          <a-alert v-if="!hasPersist" type="info" style="margin-bottom: 16px;">
-            该产品为在线实时调用，无落库环节，落库目标表可留空。
+        <!-- 编辑数据存储与血缘 -->
+        <template v-if="editMode === 'storage'">
+          <a-alert type="info" style="margin-bottom: 16px;">
+            接口信息与标准化外数底表均已配置时为「已上线」，仅填一项为「待完善技术档案」，均未填为「引入中」。
           </a-alert>
-          <a-form-item field="targetTable" label="落库目标表" :required="hasPersist">
-            <a-input v-model="editForm.targetTable" :placeholder="hasPersist ? '如 dw_ods.ods_ext_retro_std' : '在线实时调用无需填写'" allow-clear />
-            <template #extra>
-              <div style="font-size: 12px; color: var(--color-text-3); margin-top: 4px;">
-                档案只登记一张权威落库目标表，字段具体落位在「落库字段映射」页签维护
-              </div>
-            </template>
-          </a-form-item>
-          <a-space v-if="editForm.targetTable">
-            <a-button type="outline" size="small" @click="viewTableFields(editForm.targetTable)">查看字段</a-button>
-            <a-button type="outline" size="small" @click="viewDataLineage(editForm.targetTable)">查看血缘</a-button>
+          <a-row :gutter="16">
+            <a-col :span="10">
+              <a-form-item field="targetDatabase" label="数据库">
+                <a-select v-model="editForm.targetDatabase" allow-search placeholder="搜索数据库">
+                  <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="14">
+              <a-form-item field="targetTable" label="数据表" :required="isPersistedType(editForm.externalDataType)">
+                <a-select v-model="editForm.targetTable" allow-search allow-create placeholder="搜索或输入表名">
+                  <a-option v-for="t in tableOptions" :key="t.value" :value="t.value">{{ t.label }}</a-option>
+                </a-select>
+                <template #extra>
+                  <div style="font-size: 12px; color: var(--color-text-3); margin-top: 4px;">
+                    一张权威底表，字段具体落位在详情页「落库字段映射」页签维护
+                  </div>
+                </template>
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-row :gutter="16">
+            <a-col :span="10">
+              <a-form-item field="wideTableDatabase" label="宽表库名">
+                <a-select v-model="editForm.wideTableDatabase" allow-search placeholder="搜索库名">
+                  <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="14">
+              <a-form-item field="wideTableName" label="宽表表名">
+                <a-select v-model="editForm.wideTableName" allow-search allow-create placeholder="搜索或输入宽表表名">
+                  <a-option v-for="t in wideTableOptions" :key="t.value" :value="t.value">{{ t.label }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+          </a-row>
+          <a-space v-if="fullTargetTable">
+            <a-button type="outline" size="small" @click="viewTableFields(fullTargetTable)">查看字段</a-button>
+            <a-button type="outline" size="small" @click="viewDataLineage(fullTargetTable)">查看血缘</a-button>
           </a-space>
-        </div>
+        </template>
 
-        <!-- 底部导航按钮 -->
         <div style="text-align: right; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-neutral-3);">
           <a-space>
             <a-button @click="editVisible = false">取消</a-button>
-            <a-button v-if="currentStep > 1" @click="currentStep--">上一步</a-button>
-            <a-button v-if="currentStep < 3" type="primary" @click="nextStep">下一步</a-button>
-            <a-button v-if="currentStep === 3" type="primary" :loading="savingEdit" @click="saveEdit">保存并完成</a-button>
+            <a-button type="primary" :loading="savingEdit" @click="saveEdit">保存</a-button>
           </a-space>
         </div>
       </a-form>
-    </a-modal>
+    </a-drawer>
 
     <!-- 查看表字段抽屉 -->
     <a-drawer v-model:visible="tableFieldsVisible" :width="500" :title="tableFieldsTitle">
@@ -481,6 +561,60 @@
         </template>
       </a-table>
     </a-drawer>
+
+    <!-- 接口入参/出参详情抽屉：与调用样本准备一致的查看方式 -->
+    <a-drawer v-model:visible="ioDrawerVisible" :width="760" :title="ioDrawerTitle">
+      <a-descriptions :column="2" bordered size="medium" style="margin-bottom: 16px;">
+        <a-descriptions-item label="查看内容">{{ ioDrawerKind === 'input' ? '接口入参' : '接口出参' }}</a-descriptions-item>
+        <a-descriptions-item label="调用场景">{{ serviceMode === 'online' ? '在线匹配调用' : '离线回溯' }}</a-descriptions-item>
+        <a-descriptions-item label="关联产品">{{ header.name || '—' }}</a-descriptions-item>
+        <a-descriptions-item label="字段数量">{{ (ioDrawerKind === 'input' ? visibleInputParams : visibleOutputParams).length }}</a-descriptions-item>
+      </a-descriptions>
+      <a-alert type="info" style="margin-bottom: 16px;">{{ serviceModeTip }}</a-alert>
+      <a-divider orientation="left">{{ ioDrawerKind === 'input' ? '入参字段明细' : '出参字段明细' }}</a-divider>
+      <a-table
+        :columns="ioDrawerKind === 'input' ? inputColumns : outputColumns"
+        :data="ioDrawerKind === 'input' ? visibleInputParams : visibleOutputParams"
+        :pagination="false"
+        size="small"
+      />
+    </a-drawer>
+
+    <!-- 模板准备详情抽屉：区分在线批量调用 / 离线回溯 -->
+    <a-drawer v-model:visible="sampleTemplateVisible" :width="720" :title="currentSampleTemplate?.name || '模板准备详情'">
+      <template v-if="currentSampleTemplate">
+        <a-descriptions :column="2" bordered size="medium" style="margin-bottom: 16px;">
+          <a-descriptions-item label="模板名称">{{ currentSampleTemplate.name }}</a-descriptions-item>
+          <a-descriptions-item label="目标服务类型">{{ currentSampleTemplate.serviceType }}</a-descriptions-item>
+          <a-descriptions-item label="关联产品">{{ currentSampleTemplate.serviceProduct || header.name || '—' }}</a-descriptions-item>
+          <a-descriptions-item label="更新时间">{{ currentSampleTemplate.updateTime || '—' }}</a-descriptions-item>
+        </a-descriptions>
+        <a-divider orientation="left">准备方式</a-divider>
+        <a-alert type="info" style="margin-bottom: 16px;">{{ samplePrepDescription }}</a-alert>
+        <a-divider orientation="left">建议表结构（字段命名校验）</a-divider>
+        <a-table :data="currentSampleTemplate.fieldRules || []" :pagination="false" size="small" style="margin-bottom: 16px;">
+          <template #columns>
+            <a-table-column title="字段名" data-index="name" />
+            <a-table-column title="类型" data-index="type" />
+            <a-table-column title="是否必填">
+              <template #cell="{ record }">{{ record.required ? '是' : '否' }}</template>
+            </a-table-column>
+          </template>
+        </a-table>
+        <a-divider orientation="left">数据校验规则（数据结果校验）</a-divider>
+        <a-table :data="currentSampleTemplate.dataRules || []" :pagination="false" size="small">
+          <template #columns>
+            <a-table-column title="目标字段" data-index="targetField" />
+            <a-table-column title="规则类型">
+              <template #cell="{ record }">{{ getRuleTypeName(record.ruleType) }}</template>
+            </a-table-column>
+            <a-table-column title="规则参数">
+              <template #cell="{ record }">{{ record.ruleValue || '—' }}</template>
+            </a-table-column>
+          </template>
+        </a-table>
+      </template>
+    </a-drawer>
   </div>
 </template>
 
@@ -489,26 +623,33 @@ import { ref, computed, onMounted, h, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useExternalDataStore } from '@/modules/external-data/stores'
 import { useContractStore } from '../../budget/stores/contract'
+import { getActivePricingMap } from '../../budget/api/pricingArchive'
+import { subjectOfAxes } from '../../budget/api/supplierDictionary'
 import { useSettlementFlowStore } from '../../budget/stores/settlementFlow'
-import { IconArrowLeft, IconEdit, IconStorage } from '@arco-design/web-vue/es/icon'
+import { IconArrowLeft, IconDown, IconEdit, IconStorage } from '@arco-design/web-vue/es/icon'
 import { Message } from '@arco-design/web-vue'
 import DateUtils from '@/utils/dateUtils'
+import { buildDataCommunityUrl } from '@/utils/appLinks'
 import InterfaceFieldMappingPanel from '../components/InterfaceFieldMappingPanel.vue'
+import ServiceRecordsPanel from '../components/ServiceRecordsPanel.vue'
 import { getStdTableColumns } from '../mock/stdTableSchema'
+import { hiveTablesMock } from '../mock/hiveTables'
+import { INTERFACE_PROFILES, getInterfaceProfile } from '../mock/interfaceProfiles'
 import { COOPERATION_ORG_OPTIONS, SUPPLIER_OPTIONS, cooperationOrgOfProduct } from '../mock/orgDictionaries'
 import { hashUnit } from '../mock/stableHash'
+import { buildExternalPriceEntries, getActivePriceKey, isContractOfProduct, setActivePriceKey, type ExternalPriceItem } from '../mock/externalPriceList'
 import {
   ARCHIVE_STATUS_META,
-  INTERFACE_STATUS_LABEL,
   PRODUCT_CATEGORY_LABEL,
+  EXTERNAL_DATA_TYPES,
+  DATA_SOURCE_TYPES, dataSourceCategoriesOf,
   isPersistedType,
   techProfileOf,
-  progressStatusMeta,
   resolveInputParams,
   resolveOutputParams,
   type ArchiveProduct,
   type ArchiveStatus,
-  type InterfaceStatus,
+  type ExternalDataType,
   type InterfaceParam,
 } from '../mock/archiveProducts'
 
@@ -524,22 +665,86 @@ const dataId = computed(() => String(route.params.id || ''))
 const cooperationOrgOptions = COOPERATION_ORG_OPTIONS.map((n) => ({ label: n, value: n }))
 /** 供应商候选：走字典全集，不按存量数据反推（否则刚下线的厂商在编辑时就选不到了） */
 const supplierOptions = SUPPLIER_OPTIONS.map((n) => ({ label: n, value: n }))
+/** 标签候选：与档案列表页编辑抽屉共用同一份业务口径，允许回车自定义 */
+const tagOptions = ['推荐', '汰换', '观察', '外数', '风控', '批量', '特殊'].map((t) => ({ label: t, value: t }))
+/** 接口号候选：接口档案 + 存量档案已用编号，与列表页编辑抽屉同口径 */
+const interfaceNoOptions = computed(() => {
+  const map = new Map<string, string>()
+  INTERFACE_PROFILES.forEach((p) => map.set(p.interfaceNo, p.interfaceName))
+  ;(store.products as any[]).forEach((p) => {
+    const no = String(p.interfaceNo || '').trim()
+    if (no && !map.has(no)) map.set(no, '')
+  })
+  return Array.from(map.entries()).map(([value, name]) => ({ value, label: name ? `${value} · ${name}` : value }))
+})
 const header = ref<any>({})
 const editVisible = ref(false)
 const savingEdit = ref(false)
-const currentStep = ref(1)
+/** 编辑抽屉：与档案列表页一致，按 basic/interface/storage 三个模式分区编辑、分区写入 */
+type EditMode = 'basic' | 'interface' | 'storage'
+const editMode = ref<EditMode>('basic')
+const editDrawerTitle = computed(() => ({ basic: '编辑基本信息', interface: '编辑接口信息', storage: '编辑数据存储与血缘' })[editMode.value])
+/** 外数价格清单：历史合同签约价 + 当前有效选择 */
+const priceList = ref<ExternalPriceItem[]>([])
+const activePriceKey = ref('')
+const activePrice = computed(() => priceList.value.find((p) => p.key === activePriceKey.value))
+/** 打开编辑时的单价快照，未改动则不标记为人工价 */
+const initialEditUnitPrice = ref<number | undefined>(undefined)
 
 const editForm = ref({
   name: '', cooperationOrg: '', supplier: '',
   /** R129：只读展示，不随普通编辑提交 */
   status: 'importing' as ArchiveStatus,
-  archiveOwner: '', dataManager: '', interfaceNo: '',
-  description: '', usageScene: '', tags: [] as string[],
+  /** 调用方式：与列表页编辑抽屉同口径，决定是否有落库环节 */
+  externalDataType: '' as ExternalDataType | '',
+  dataManager: '', interfaceNo: '',
+  /** 业务分类：数源种类 → 数源分类级联 */
+  dataType: '', dataCategory: '',
+  /** 单价：默认取合同签约价，可在表单内手工覆盖 */
+  unitPrice: 0,
+  /** 描述为唯一文本维护入口，保存时同步写入 usageScene 兼容列表筛选/导出 */
+  description: '', tags: [] as string[],
   apiUrl: '', requestMethod: 'POST',
   inputParams: [{ name: '', type: 'string', required: true, isElement: false }] as InterfaceParam[],
   outputParams: [{ name: '', type: 'string', description: '' }] as InterfaceParam[],
-  /** 与档案主数据 targetTable 同名同义，一张权威表 */
-  targetTable: ''
+  /** 与列表页一致：库名 + 表名两段录入，保存时拼回 targetTable（库.表） */
+  targetDatabase: 'dw_dwd', targetTable: '',
+  /** 外数宽表地址：与数据标准表一致拆成库名 + 表名 */
+  wideTableDatabase: 'dw_dwd', wideTableName: '', wideTableUrl: ''
+})
+/** 数源种类切换后清空不属于新种类的数源分类 */
+const onDetailDataTypeChange = (type: string | number | undefined) => {
+  const t = String(type || '')
+  const category = String(editForm.value.dataCategory || '')
+  if (category && !dataSourceCategoriesOf(t).includes(category)) editForm.value.dataCategory = ''
+}
+
+const databaseOptions = Array.from(new Set(hiveTablesMock.map((t) => t.database)))
+/** 数据表候选：按所选库联动，与列表页编辑抽屉同口径 */
+const tableOptions = computed(() => hiveTablesMock.filter((t) => t.database === editForm.value.targetDatabase).map((t) => ({ label: `${t.table} · ${t.description}`, value: t.table })))
+/** 完整落库表名（库.表），权威字段 targetTable 仍存完整名 */
+const fullTargetTable = computed(() => {
+  const db = String(editForm.value.targetDatabase || '').trim()
+  const table = String(editForm.value.targetTable || '').trim()
+  return db && table ? `${db}.${table}` : ''
+})
+/** 接口号带出的接口信息只读，避免与接口档案不一致；未选接口号时仍可手工填写 */
+const interfaceLocked = computed(() => !!editForm.value.interfaceNo)
+/** 选择接口编号即带出接口地址、请求方式与入出参，与列表页共用同一份接口档案 */
+const applyInterfaceProfile = (no: string | number | undefined) => {
+  const value = String(no || '').trim()
+  if (!value) return
+  const profile = getInterfaceProfile(value)
+  editForm.value.apiUrl = profile.apiUrl
+  editForm.value.requestMethod = profile.requestMethod
+  editForm.value.inputParams = profile.inputParams.map((x) => ({ ...x }))
+  editForm.value.outputParams = profile.outputParams.map((x) => ({ ...x }))
+}
+const wideTableOptions = computed(() => hiveTablesMock.filter((t) => t.database === editForm.value.wideTableDatabase).map((t) => ({ label: `${t.table} · ${t.description}`, value: t.table })))
+const fullWideTable = computed(() => {
+  const db = String(editForm.value.wideTableDatabase || '').trim()
+  const table = String(editForm.value.wideTableName || '').trim()
+  return db && table ? `${db}.${table}` : ''
 })
 
 const tableFieldsVisible = ref(false)
@@ -556,53 +761,49 @@ const viewTableFields = (tableName?: string) => {
 
 const viewDataLineage = (tableName?: string) => {
   if (tableName) {
-    Message.info(`正在前往主应用查看表 ${tableName} 的血缘分析...`)
-    // Route to the main application's lineage page
-    router.push({
-      path: '/discovery/lineage',
-      query: { tableName: tableName }
-    })
+    Message.info(`正在打开表 ${tableName} 的血缘分析（数据社区）...`)
+    window.open(buildDataCommunityUrl(`/discovery/lineage?tableName=${encodeURIComponent(tableName)}`), '_blank')
   } else {
     Message.warning('落库表名为空，无法查看血缘')
   }
 }
 
-const nextStep = () => {
-  if (currentStep.value === 1) {
-    if (!editForm.value.name) {
-      Message.warning('请填写外数名称')
-      return
-    }
-  } else if (currentStep.value === 2) {
-    if (!editForm.value.apiUrl) {
-      Message.warning('请填写接口地址')
-      return
-    }
-  }
-  currentStep.value++
-}
-
-const openEdit = () => {
+const openEdit = (mode: EditMode) => {
   const base = store.productById(dataId.value)
   if (!base) { Message.error('档案主数据未就绪，请返回列表重新进入'); return }
   const tech = techProfileOf(base)
-  currentStep.value = 1
+  editMode.value = mode
   editForm.value.name = base.name || ''
   editForm.value.cooperationOrg = base.cooperationOrg || ''
   editForm.value.supplier = base.supplier || ''
   // R129：状态只读回填，不作为可改字段
   editForm.value.status = base.status
-  editForm.value.archiveOwner = base.archiveOwner || ''
+  editForm.value.externalDataType = base.externalDataType || ''
   editForm.value.dataManager = base.dataManager || ''
   editForm.value.interfaceNo = base.interfaceNo || ''
-  editForm.value.usageScene = base.usageScene || ''
-  editForm.value.description = base.description || tech.description
+  editForm.value.dataType = base.dataType || ''
+  editForm.value.dataCategory = base.dataCategory || ''
+  // 单价回填当前展示值（合同签约价或人工价），仅在用户改动时才标记为人工价
+  editForm.value.unitPrice = Number(header.value.price || 0)
+  initialEditUnitPrice.value = editForm.value.unitPrice
+  // 描述为唯一文本入口：优先取描述，缺省回落旧的使用场景值
+  editForm.value.description = base.description || base.usageScene || tech.description
   editForm.value.tags = [...(base.tags || [])]
-  editForm.value.apiUrl = tech.apiUrl
-  editForm.value.requestMethod = tech.requestMethod
+  editForm.value.apiUrl = base.apiUrl || tech.apiUrl
+  editForm.value.requestMethod = base.requestMethod || tech.requestMethod
   editForm.value.inputParams = resolveInputParams(base).map((x) => ({ ...x }))
   editForm.value.outputParams = resolveOutputParams(base).map((x) => ({ ...x }))
-  editForm.value.targetTable = base.targetTable || ''
+  // 与列表页一致：存量「库.表」拆到库/表两个下拉，无库前缀时按默认 dw_dwd 处理
+  const fullName = String(base.targetTable || '')
+  const dot = fullName.indexOf('.')
+  editForm.value.targetDatabase = dot > 0 ? fullName.slice(0, dot) : 'dw_dwd'
+  editForm.value.targetTable = dot > 0 ? fullName.slice(dot + 1) : fullName
+  // 旧版 wideTableUrl 按「库.表」拆分，新数据优先读独立字段
+  const wideUrl = String(base.wideTableUrl || '')
+  const wideDot = wideUrl.indexOf('.')
+  editForm.value.wideTableDatabase = base.wideTableDatabase || (wideDot > 0 ? wideUrl.slice(0, wideDot) : 'dw_dwd')
+  editForm.value.wideTableName = base.wideTableName || (wideDot > 0 ? wideUrl.slice(wideDot + 1) : wideUrl)
+  editForm.value.wideTableUrl = wideUrl
   editVisible.value = true
 }
 
@@ -633,35 +834,42 @@ const contractInfo = ref<{
   supplementaryAgreements: [],
   writeoffs: []
 })
-const effectSummary = computed(() => [
-  { label: '覆盖率', value: `${coverage.value}%` },
-  { label: '命中率', value: `${hitRate.value}%` },
-  { label: '提升度', value: `${lift.value}%` },
-  { label: '平均延迟(ms)', value: avgLatency.value }
-])
-const lifecycleHeader = computed(() => [
-  { label: '当前阶段', value: store.lifecycle?.currentStage || '—' },
-  { label: '当前状态', value: store.lifecycle?.currentStatus || '—' }
-])
-const lifecycleStages = computed(() => store.lifecycleStages || [])
-const monitorRows = computed(() => {
-  const arr = Array.isArray(store.burndown) ? store.burndown : []
-  return arr.slice(-6).map((p: any) => ({
-    month: p.month || p.period || '—',
-    budgetPct: p.initialBudget ? Number(((p.budget / p.initialBudget) * 100).toFixed(2)) : 0,
-    actualPct: p.initialBudget ? Number(((p.actual / p.initialBudget) * 100).toFixed(2)) : 0
-  }))
-})
-const coverage = ref(85)
-const hitRate = ref(62)
-const lift = ref(18)
-const avgLatency = ref(120)
+/** 单价展示：未配置价格显示「—」 */
+const formatUnitPrice = (v?: number) => v === undefined || v === null || Number.isNaN(Number(v)) ? '—' : `${v}元/次`
+/** 选择历史合同签约价作为当前有效价，同时回写档案单价 */
+const setCurrentPrice = async (record: ExternalPriceItem) => {
+  if (activePriceKey.value === record.key) return
+  const prevKey = activePriceKey.value
+  activePriceKey.value = record.key
+  setActivePriceKey(dataId.value, record.key)
+  try {
+    await store.saveProduct({
+      id: dataId.value,
+      unitPrice: record.unitPrice,
+      unitPriceSource: 'contract',
+    }, '选择当前有效合同签约价')
+    header.value.price = record.unitPrice
+    Message.success(`已将「${record.contractName}」的签约价设为当前有效单价`)
+  } catch (e: any) {
+    activePriceKey.value = prevKey
+    setActivePriceKey(dataId.value, prevKey)
+    Message.error(e?.message || '设置当前有效价格失败')
+  }
+}
 
 const goBackList = () => { router.push({ path: '/variable-hub/external-data/archive' }) }
 
-/** 拿着落库目标表去特征字典登记新特征 */
+/** 拿着落库目标表去特征清单登记新特征 */
 const goLedgerRegister = () => {
-  router.push({ path: '/variable-management', query: { action: 'register_from_external', table: header.value?.targetTable || '' } })
+  router.push({
+    path: '/variable-management',
+    query: {
+      action: 'register_from_external',
+      table: header.value?.targetTable || '',
+      archiveId: header.value?.productCode || header.value?.id || '',
+      interfaceNo: header.value?.interfaceNo || ''
+    }
+  })
 }
 
 /** 档案上线后的下一环：到任务管理为该外数建常态性评估 */
@@ -670,10 +878,6 @@ const goTaskCenter = () => { router.push('/tasks/evaluation/create') }
 const statusMeta = (s?: string) => ARCHIVE_STATUS_META[s as ArchiveStatus]
 const statusLabel = (s?: string) => statusMeta(s)?.label || s || '—'
 const statusColor = (s?: string) => statusMeta(s)?.color || 'gray'
-/** 生命周期阶段等通用小状态的展示名与色，与 Lifecycle 待办列表同一字典 */
-const progressLabel = (s?: string) => progressStatusMeta(s)?.label || s || '—'
-const progressColor = (s?: string) => progressStatusMeta(s)?.color || 'gray'
-const interfaceStatusLabel = computed(() => INTERFACE_STATUS_LABEL[header.value.interfaceStatus as InterfaceStatus] || '—')
 /** 在线实时调用：无落库环节 */
 const isRealtime = computed(() => header.value.externalDataType === '在线实时调用')
 /** 批量/回溯型：有落库环节 */
@@ -734,31 +938,30 @@ function buildEvaluationSnapshot(base: ArchiveProduct) {
 }
 const formatCurrency = (n?: number) => { try { if (n == null) return '—'; return Number(n).toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' }) } catch { return '—' } }
 
-const productBasic = computed(() => [
-  { label: '接口编号', value: header.value.interfaceNo || '待补充' },
-  { label: '供应商', value: header.value.supplier || '—' },
-  { label: '单价', value: header.value.price ? `${header.value.price}元/次` : '—' },
-  { label: '档案负责人', value: header.value.archiveOwner || '待补充' },
-  { label: '数据管理人', value: header.value.dataManager || '待补充' },
-  { label: '接入时间', value: formatDate(header.value.createdAt) },
-  { label: '上线时间', value: header.value.onlineTime ? formatDate(header.value.onlineTime) : '尚未上线' },
-  { label: '接口状态', value: interfaceStatusLabel.value },
-  { label: '接口标签', value: header.value.interfaceTag || '—' },
-  { label: '更新频率', value: header.value.updateFrequency || '—' },
-  { label: '数据来源', value: header.value.dataSource || '—' }
-])
-const productExtra = computed(() => [{ label: '描述信息', value: header.value.description || '—' },{ label: '标签', value: (header.value.tags || []).join('、') || '—' }])
-
-// 在线实时调用：接口基本信息
-const onlineApiInfo = computed(() => [
-  { label: '测试环境', value: header.value.testEnvUrl || '—' },
-  { label: '生产环境', value: header.value.prodEnvUrl || '—' },
-  { label: '缓存时间', value: header.value.cacheTime ? `${header.value.cacheTime}分钟` : '—' },
-  { label: '上线时间', value: header.value.onlineTime ? formatDate(header.value.onlineTime) : '尚未上线' },
-  { label: '请求方式', value: header.value.requestMethod || '—' },
-  { label: 'Headers', value: header.value.headers || '—' },
-  { label: '说明', value: header.value.apiDescription || '—' }
-])
+// 与顶部重复的字段（接口编号/供应商/单价/数据管理人/描述）不再重复展示；档案负责人与数据管理人同角，不重复
+// 接口基本信息字段并入基本属性，避免再开一张孤立卡片
+const productBasic = computed(() => {
+  const base = [
+    { label: '接入时间', value: formatDate(header.value.createdAt) },
+    { label: '上线时间', value: header.value.onlineTime ? formatDate(header.value.onlineTime) : '尚未上线' },
+    { label: '接口标签', value: header.value.interfaceTag || '—' },
+    { label: '更新频率', value: header.value.updateFrequency || '—' },
+    { label: '数据来源', value: header.value.dataSource || '—' },
+    { label: '标签', value: (header.value.tags || []).join('、') || '—' },
+  ]
+  // 在线实时调用才有接口地址等配置，直接并入基本属性
+  if (isRealtime.value) {
+    base.push(
+      { label: '接口地址', value: header.value.apiUrl || '—' },
+      { label: '测试环境', value: header.value.testEnvUrl || '—' },
+      { label: '生产环境', value: header.value.prodEnvUrl || '—' },
+      { label: '缓存时间', value: header.value.cacheTime ? `${header.value.cacheTime}分钟` : '—' },
+      { label: '请求方式', value: header.value.requestMethod || '—' },
+      { label: 'Headers', value: header.value.headers || '—' },
+    )
+  }
+  return base
+})
 
 // 批量/回溯型：离线调用信息
 const offlineCallInfo = computed(() => [
@@ -773,6 +976,32 @@ const outputParams = ref<any[]>([])
 const inputColumns = [{ title: '参数名称', dataIndex: 'name' },{ title: '参数类型', dataIndex: 'type' },{ title: '是否必填', dataIndex: 'required', render: ({ record }: any) => record.required ? '是' : '否' },{ title: '参数说明', dataIndex: 'description' }]
 const outputColumns = [{ title: '参数名称', dataIndex: 'name' },{ title: '参数类型', dataIndex: 'type' },{ title: '参数说明', dataIndex: 'description' }]
 
+/**
+ * 入参/出参与调用样本准备共用一个在线/离线切换（原为两个独立 TAB 各切一次）：
+ * - 在线匹配调用：展示档案维护的接口入参与接口出参，并筛选在线样本模板
+ * - 离线回溯：入参取离线回溯模版字段规则，出参取标准化外数底表列结构，并筛选回溯样本模板
+ */
+const serviceMode = ref<'online' | 'offline'>('online')
+const ioDrawerVisible = ref(false)
+const ioDrawerKind = ref<'input' | 'output'>('input')
+const ioDrawerTitle = computed(() => `${ioDrawerKind.value === 'input' ? '入参' : '出参'}详情 · ${serviceMode.value === 'online' ? '在线匹配调用' : '离线回溯'}`)
+const serviceModeTip = computed(() => serviceMode.value === 'online'
+  ? '在线匹配调用：入参/出参来自档案登记的接口定义'
+  : '离线回溯：入参取回溯样本模版字段，出参取标准化外数底表结构')
+const offlineInputParams = computed(() => {
+  const tpl = sampleTemplates.value.find((t) => t.serviceType === '外数离线回溯申请')
+  return (tpl?.fieldRules || []).map((f: any) => ({ name: f.name, type: f.type, required: f.required, description: '离线回溯样本字段' }))
+})
+const offlineOutputParams = computed(() => getStdTableColumns().map((c) => ({
+  name: c.column, type: c.type, required: c.required, description: c.comment,
+})))
+const visibleInputParams = computed(() => serviceMode.value === 'online' ? inputParams.value : offlineInputParams.value)
+const visibleOutputParams = computed(() => serviceMode.value === 'online' ? outputParams.value : offlineOutputParams.value)
+const openIoDrawer = (kind: 'input' | 'output') => {
+  ioDrawerKind.value = kind
+  ioDrawerVisible.value = true
+}
+
 // 离线落库表：直接由主数据上那张权威落库目标表派生（改造前不管有没有配表都凭空造出 main/detail 两张，R75）
 const storageTables = computed(() => {
   const t = header.value.targetTable
@@ -785,8 +1014,23 @@ const storageTables = computed(() => {
   }]
 })
 
-// 离线样本准备条件 (服务校验模板) Mock 数据
+// 样本准备：在线匹配调用 / 离线回溯 分开维护的服务校验模板
 const sampleTemplates = ref<any[]>([])
+const sampleTemplateVisible = ref(false)
+const currentSampleTemplate = ref<any>(null)
+const visibleSampleTemplates = computed(() => sampleTemplates.value.filter((t) => (
+  serviceMode.value === 'online' ? t.serviceType === '在线批量调用' : t.serviceType === '外数离线回溯申请'
+)))
+const sampleModeTip = computed(() => serviceMode.value === 'online'
+  ? '在线匹配调用：按接口出参字段准备在线样本表，关注加密与格式校验'
+  : '离线回溯：按回溯样本表准备，关注主键唯一性与事件时间完整性')
+const samplePrepDescription = computed(() => serviceMode.value === 'online'
+  ? '在线批量调用模板准备：按本产品接口出参定义样本表字段，配置字段命名校验（字段名/类型/必填）与数据结果校验（加密、格式、非空），校验通过后用于在线批量调用服务。'
+  : '离线回溯模板准备：按回溯样本表准备，配置主键与事件时间等字段命名校验，以及唯一性、非空等数据结果校验，校验通过后用于离线回溯落库。')
+const openSampleTemplate = (template: any) => {
+  currentSampleTemplate.value = template
+  sampleTemplateVisible.value = true
+}
 const getRuleTypeName = (type: string) => {
   const map: Record<string, string> = {
     regex: '正则表达式',
@@ -962,6 +1206,7 @@ watch([evalMonthStart, evalMonthEnd], () => {
  * 拆成函数是为了把「字段映射」与「加载流程」两件事分开（loadDetail 本身还要拉多个数据源）。
  */
 const buildHeaderCore = (base: ArchiveProduct, tech: ReturnType<typeof techProfileOf>) => ({
+  id: base.id,
   name: base.name,
   code: base.code,
   supplier: base.supplier,
@@ -970,6 +1215,8 @@ const buildHeaderCore = (base: ArchiveProduct, tech: ReturnType<typeof techProfi
   // 外数类型直接取主数据，不再按 id 奇偶猜（猜出来的类型与列表、落库向导对不上）
   externalDataType: base.externalDataType || '在线实时调用',
   productCategory: PRODUCT_CATEGORY_LABEL[base.productCategory || ''] || '—',
+  dataType: base.dataType || '',
+  dataCategory: base.dataCategory || '',
   status: base.status,
   interfaceStatus: base.interfaceStatus,
   interfaceNo: base.interfaceNo || '',
@@ -983,8 +1230,8 @@ const buildHeaderCore = (base: ArchiveProduct, tech: ReturnType<typeof techProfi
   price: base.unitPrice || 0,
   updateFrequency: tech.updateFrequency,
   dataSource: tech.dataSource,
-  requestMethod: tech.requestMethod,
-  apiUrl: tech.apiUrl,
+  requestMethod: base.requestMethod || tech.requestMethod,
+  apiUrl: base.apiUrl || tech.apiUrl,
   headers: 'Authorization, Content-Type',
   timeout: tech.timeoutSec,
   qpsLimit: tech.qpsLimit,
@@ -1010,6 +1257,7 @@ const loadDetail = async () => {
     await store.fetchProducts()
     await store.fetchBurndown({ range: 'month', productId: dataId.value })
     await store.fetchLifecycleData({ productId: dataId.value })
+    await store.fetchServices()
     const fromStore = store.productById(dataId.value) as ArchiveProduct | undefined
     if (!fromStore) {
       Message.error(`未找到编号为 ${dataId.value} 的外数档案，请返回列表重新进入`)
@@ -1059,9 +1307,35 @@ const loadDetail = async () => {
       }
     ]
 
-    // Load Contracts
-    await contractStore.fetchContractList({ supplier: header.value.supplier })
-    const contracts = contractStore.list.filter(c => c.supplier === header.value.supplier)
+    // Load Contracts：优先按合同显式关联的外数 ID 回看；存量合同无 ID 时再按两轴兜底
+    await contractStore.fetchContractList()
+    const contracts = contractStore.list.filter((c: any) => isContractOfProduct(
+      c, String(base.id), String(header.value.cooperationOrg || ''), String(header.value.supplier || '')
+    ))
+
+    // 外数价格清单：从定价档案取基准价，按合同签约时间倒序派生历史签约价
+    // 档案侧两轴 ≠ 定价侧主体（如百行档案的供应商是京东、朴道档案是字节），先按两轴反解签约主体
+    const subject = subjectOfAxes(header.value.cooperationOrg, header.value.supplier)
+    const pricingMap = await getActivePricingMap(subject || String(header.value.supplier || ''))
+    priceList.value = buildExternalPriceEntries({
+      productId: String(base.id),
+      productCode: String(base.productCode || base.id),
+      cooperationOrg: String(header.value.cooperationOrg || ''),
+      supplier: String(header.value.supplier || ''),
+      contracts,
+      pricing: pricingMap[String(base.productCode || base.id)] || null,
+    })
+    if (base.unitPriceSource === 'manual') {
+      activePriceKey.value = ''
+      header.value.price = base.unitPrice || 0
+    } else {
+      const storedKey = getActivePriceKey(String(base.id))
+      const stored = priceList.value.find((p) => p.key === storedKey)
+      const fallback = priceList.value.find((p) => p.inEffect) || priceList.value[0]
+      activePriceKey.value = stored?.key || fallback?.key || ''
+      header.value.price = stored?.unitPrice ?? fallback?.unitPrice ?? base.unitPrice ?? 0
+    }
+
     const frameworks = contracts.filter(c => c.contractType === 'framework')
     const supplements = contracts.filter(c => c.contractType === 'supplement')
     
@@ -1117,45 +1391,101 @@ const loadDetail = async () => {
 }
 onMounted(loadDetail)
 
+/** 与列表页一致：按模式只写自己的字段，避免一次编辑覆盖其他分区数据 */
 const saveEdit = async () => {
   const id = dataId.value
   const base = store.productById(id)
   if (!base) { Message.error('档案不存在，无法保存'); return }
-  const name = editForm.value.name.trim()
-  if (!name) { Message.warning('请填写外数名称'); currentStep.value = 1; return }
-  // R15：合作机构、供应商为档案必填；负责人/数据管理人缺失不阻断，由状态位自然标识待补
-  if (!editForm.value.cooperationOrg) { Message.warning('请选择合作机构'); currentStep.value = 1; return }
-  if (!editForm.value.supplier) { Message.warning('请选择或输入供应商'); currentStep.value = 1; return }
-  const targetTable = editForm.value.targetTable.trim()
-  if (hasPersist.value && !targetTable) { Message.warning('批量/回溯型产品必须配置落库目标表'); currentStep.value = 3; return }
   const pick = (arr: InterfaceParam[]) => arr
     .map((x) => ({ name: String(x.name || '').trim(), type: x.type, required: x.required, description: x.description, isElement: x.isElement }))
     .filter((x) => x.name)
-  const inputParams = pick(editForm.value.inputParams)
-  const outputParams = pick(editForm.value.outputParams)
-  // 出参是落库字段映射的候选源（R53），清空它会让映射页签无从生成
-  if (!outputParams.length) { Message.warning('产品出参至少保留一个字段'); currentStep.value = 2; return }
+
+  if (editMode.value === 'basic') {
+    const name = editForm.value.name.trim()
+    if (!name) { Message.warning('请填写数源名称'); return }
+    if (!editForm.value.cooperationOrg) { Message.warning('请选择合作机构'); return }
+    if (!editForm.value.supplier) { Message.warning('请选择或输入供应商'); return }
+    if (!editForm.value.externalDataType) { Message.warning('请选择调用方式'); return }
+    if (!editForm.value.dataType) { Message.warning('请选择数源种类'); return }
+    const description = editForm.value.description.trim()
+    const unitPriceChanged = Number(editForm.value.unitPrice) !== initialEditUnitPrice.value
+    savingEdit.value = true
+    try {
+      const payload: any = {
+        id,
+        name,
+        cooperationOrg: editForm.value.cooperationOrg,
+        supplier: editForm.value.supplier,
+        externalDataType: editForm.value.externalDataType || undefined,
+        dataManager: editForm.value.dataManager.trim(),
+        dataType: editForm.value.dataType.trim(),
+        dataCategory: editForm.value.dataCategory.trim(),
+        // 描述为唯一文本入口，同步写 usageScene 兼容列表筛选/导出
+        description,
+        usageScene: description,
+        tags: editForm.value.tags.map((t) => t.trim()).filter(Boolean),
+      }
+      if (unitPriceChanged) {
+        payload.unitPrice = Number(editForm.value.unitPrice)
+        payload.unitPriceSource = 'manual'
+      }
+      await store.saveProduct(payload, '详情页编辑基本信息')
+      editVisible.value = false
+      Message.success('基本信息已保存')
+      await loadDetail()
+    } catch (e: any) {
+      Message.error(e?.message || '保存失败')
+    } finally {
+      savingEdit.value = false
+    }
+    return
+  }
+
+  if (editMode.value === 'interface') {
+    const inputParams = pick(editForm.value.inputParams)
+    const outputParams = pick(editForm.value.outputParams)
+    // 出参是落库字段映射的候选源（R53），清空它会让映射页签无从生成
+    if (!outputParams.length) { Message.warning('产品出参至少保留一个字段'); return }
+    savingEdit.value = true
+    try {
+      await store.saveProduct({
+        id,
+        interfaceNo: editForm.value.interfaceNo.trim(),
+        // apiUrl 供详情页展示，interfaceName 作为「接口信息已配置」的持久标记供状态推导读取
+        apiUrl: editForm.value.apiUrl.trim() || undefined,
+        interfaceName: editForm.value.apiUrl.trim() || undefined,
+        requestMethod: editForm.value.requestMethod,
+        inputParams,
+        outputParams,
+      }, '详情页编辑接口信息')
+      await store.syncTechProfileStatus(id, '详情页编辑接口信息后校正技术档案齐备度')
+      editVisible.value = false
+      Message.success('接口信息已保存')
+      await loadDetail()
+    } catch (e: any) {
+      Message.error(e?.message || '保存失败')
+    } finally {
+      savingEdit.value = false
+    }
+    return
+  }
+
+  // storage：落库要求按编辑后的调用方式判定，避免改成离线型后仍按旧值放行
+  if (isPersistedType(editForm.value.externalDataType) && !editForm.value.targetTable.trim()) {
+    Message.warning('批量/回溯型产品必须配置数据表'); return
+  }
   savingEdit.value = true
   try {
     await store.saveProduct({
       id,
-      name,
-      cooperationOrg: editForm.value.cooperationOrg,
-      supplier: editForm.value.supplier,
-      archiveOwner: editForm.value.archiveOwner.trim(),
-      dataManager: editForm.value.dataManager.trim(),
-      interfaceNo: editForm.value.interfaceNo.trim(),
-      usageScene: editForm.value.usageScene.trim(),
-      description: editForm.value.description.trim(),
-      tags: editForm.value.tags.map((t) => t.trim()).filter(Boolean),
-      inputParams,
-      outputParams,
-      targetTable,
-    }, '详情页编辑档案')
-    // 接口/落库表/映射三项齐备度变化后由同一入口校正状态，页面不自编流转规则
-    await store.syncTechProfileStatus(id, '详情页编辑档案后校正技术档案齐备度')
+      targetTable: fullTargetTable.value,
+      wideTableDatabase: editForm.value.wideTableDatabase.trim(),
+      wideTableName: editForm.value.wideTableName.trim(),
+      wideTableUrl: fullWideTable.value || undefined,
+    }, '详情页编辑数据存储与血缘')
+    await store.syncTechProfileStatus(id, '详情页编辑数据存储与血缘后校正技术档案齐备度')
     editVisible.value = false
-    Message.success('档案已保存')
+    Message.success('数据存储与血缘已保存')
     await loadDetail()
   } catch (e: any) {
     Message.error(e?.message || '保存失败')
@@ -1168,6 +1498,18 @@ const saveEdit = async () => {
 <style scoped>
 .archive-detail { padding: 24px; min-height: calc(100vh - 64px); background-color: var(--color-fill-2); }
 .breadcrumb { margin-bottom: 16px; }
+.sample-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  background-color: var(--color-fill-1);
+  border: 1px solid var(--color-border-2);
+  border-radius: 6px;
+}
+.sample-mode-tip { font-size: 12px; color: var(--color-text-3); }
 
 /* 头部样式优化 */
 .page-header { background: #fff; padding: 20px 24px; border-radius: 8px; margin-bottom: 16px; box-shadow: 0 2px 5px rgba(0,0,0,0.02); }
@@ -1175,17 +1517,16 @@ const saveEdit = async () => {
 .title-section { flex: 1; margin-right: 24px; }
 .title-wrapper { display: flex; align-items: center; margin-bottom: 16px; }
 .title { margin: 0; font-size: 20px; font-weight: 600; color: var(--color-text-1); line-height: 1.4; }
-.status-tag { margin-left: 12px; }
 .header-info { margin-top: 8px; }
 .description-text { color: var(--color-text-2); display: inline-block; max-width: 100%; white-space: normal; line-height: 1.5; }
 
 .actions { flex-shrink: 0; }
-.actions :deep(.arco-btn) { margin-left: 12px; }
 
 /* 内容区样式优化 */
 .detail-content { background: #fff; border-radius: 8px; padding: 20px 24px; min-height: 500px; box-shadow: 0 2px 5px rgba(0,0,0,0.02); }
 .detail-tabs :deep(.arco-tabs-nav-tab) { justify-content: flex-start; }
-.detail-card { margin-bottom: 20px; border-radius: 8px; border: 1px solid var(--color-border-2); }
+.detail-card { margin-bottom: 16px; border-radius: 8px; border: 1px solid var(--color-border-2); }
+.detail-card:last-child { margin-bottom: 0; }
 .detail-card :deep(.arco-card-header) { border-bottom: 1px solid var(--color-border-1); padding: 12px 16px; background-color: var(--color-fill-1); border-top-left-radius: 8px; border-top-right-radius: 8px; }
 .detail-card :deep(.arco-card-header-title) { font-size: 15px; font-weight: 600; color: var(--color-text-1); }
 .detail-card :deep(.arco-card-body) { padding: 20px 16px; }

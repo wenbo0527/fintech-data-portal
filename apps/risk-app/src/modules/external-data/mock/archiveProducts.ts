@@ -168,6 +168,22 @@ export const EXTERNAL_DATA_TYPES = ['在线实时调用', '在线批量调用', 
 export type ExternalDataType = (typeof EXTERNAL_DATA_TYPES)[number]
 
 /**
+ * 数源种类 / 数源分类 —— 业务分类轴，与上面的「调用方式」是两组独立维度。
+ * 数源种类：核验 / 评分 / 标签 / 名单 / 价格评估；数源分类按下级级联。
+ */
+export const DATA_SOURCE_TYPES = ['核验', '评分', '标签', '名单', '价格评估'] as const
+export type DataSourceType = (typeof DATA_SOURCE_TYPES)[number]
+/** 数源分类候选：按数源种类取下级，切换种类时旧分类自动失效 */
+export const DATA_SOURCE_CATEGORIES: Record<DataSourceType, string[]> = {
+  核验: ['资质核验', '身份核验', '学历核验', '手机号核验'],
+  评分: ['多头评分', '信用评分', '反欺诈评分'],
+  标签: ['用户画像', '行为标签', '风险标签'],
+  名单: ['风险名单', '黑名单', '灰名单'],
+  价格评估: ['资产评估', '价格评估'],
+}
+export const dataSourceCategoriesOf = (type?: string): string[] => DATA_SOURCE_CATEGORIES[type as DataSourceType] || []
+
+/**
  * 是否为「批量/回溯」型 —— 需求文档 D1：只有这类产品才有落库环节，
  * 也只有这类产品才可能进入「待完善技术档案」。在线实时调用无落库概念。
  */
@@ -213,10 +229,16 @@ export interface ArchiveProduct {
   /** 实际上线时间（已上线后写入） */
   onlineTime?: string
   usageScene: string
+  /** 数源种类（业务分类轴：核验 / 评分 / 标签 / 名单 / 价格评估） */
+  dataType?: string
+  /** 数源分类（数源种类的下级，随种类级联） */
+  dataCategory?: string
   /** 档案描述（编辑弹窗必填项，属于产品主数据，不再只存页面内存） */
   description?: string
   billingMode: string
   unitPrice?: number
+  /** 单价来源：合同签约价（默认）或人工编辑价；人工价优先于合同清单 */
+  unitPriceSource?: 'contract' | 'manual'
   billingCycle: string
   currency: string
   effectiveDate: string
@@ -227,6 +249,9 @@ export interface ArchiveProduct {
   /** 接口编号（非必填，先签协议后引入时为空 → 界面显示「待补充」） */
   interfaceNo?: string
   interfaceName?: string
+  /** 接口地址与请求方式（人工维护，优先于 techProfileOf 派生值） */
+  apiUrl?: string
+  requestMethod?: string
   /**
    * 落库目标表 —— 唯一权威字段。
    * 改造前这里是 bottomTable / dbTable / tableName 三个同值字段，
@@ -234,6 +259,12 @@ export interface ArchiveProduct {
    * （命名与 mock/interfaceFieldMapping.ts 的 targetTable 对齐）。
    */
   targetTable?: string
+  /** 外数宽表库名：与数据标准表一致，地址由「库名 + 表名」两段组成 */
+  wideTableDatabase?: string
+  /** 外数宽表表名：与数据标准表一致，支持从 Hive 表字典选择或手工录入 */
+  wideTableName?: string
+  /** @deprecated 旧版地址自由文本；读取时按库.表拆分到上面两段，保存时由两段拼回兼容值 */
+  wideTableUrl?: string
   /** 调用样本表（与元数据模块同源，不落库表混用） */
   sampleTable?: string
   /**
@@ -664,13 +695,50 @@ function writeOverlay(map: Record<string, ProductPatch>) {
 }
 
 /**
+ * 存量档案的业务分类（数源种类 / 数源分类），按产品 id 集中登记；
+ * 人工编辑过的值在 overlay 中优先，这里只给未维护的存量产品补默认分类。
+ */
+const SEED_DATA_CLASSIFICATION: Record<string, { dataType: string; dataCategory: string }> = {
+  XUEXIN_ID_VERIFY: { dataType: '核验', dataCategory: '身份核验' },
+  XUEXIN_DEGREE_VERIFY: { dataType: '核验', dataCategory: '学历核验' },
+  XUEXIN_BATCH_DEGREE: { dataType: '核验', dataCategory: '学历核验' },
+  XUEXIN_STATUS_CHECK: { dataType: '核验', dataCategory: '身份核验' },
+  XUEXIN_ENROLL_VERIFY: { dataType: '核验', dataCategory: '资质核验' },
+  XUEXIN_BATCH_STATUS: { dataType: '核验', dataCategory: '身份核验' },
+  XUEXIN_SPECIAL_AUDIT: { dataType: '核验', dataCategory: '资质核验' },
+  BH_ID_VALIDATION: { dataType: '核验', dataCategory: '身份核验' },
+  BH_CREDIT_SCORE: { dataType: '评分', dataCategory: '信用评分' },
+  BH_MULTI_QUERY: { dataType: '评分', dataCategory: '多头评分' },
+  BH_CREDIT_QUERY: { dataType: '评分', dataCategory: '信用评分' },
+  BH_PHONE_RISK: { dataType: '评分', dataCategory: '反欺诈评分' },
+  BH_BLACKLIST_CHECK: { dataType: '名单', dataCategory: '黑名单' },
+  QT_CREDIT_RISK_SCORE: { dataType: '评分', dataCategory: '信用评分' },
+  QT_FRAUD_BLACKLIST: { dataType: '名单', dataCategory: '黑名单' },
+  QT_ENTERPRISE_TAX_INVOICE: { dataType: '标签', dataCategory: '用户画像' },
+  PD_DEVICE_RISK: { dataType: '标签', dataCategory: '风险标签' },
+  PD_TRAFFIC_ANALYSIS: { dataType: '标签', dataCategory: '行为标签' },
+  PD_DEVICE_CLUSTER: { dataType: '标签', dataCategory: '行为标签' },
+  PD_LOCATION_RISK: { dataType: '标签', dataCategory: '风险标签' },
+  PD_DEVICE_FINGERPRINT: { dataType: '标签', dataCategory: '风险标签' },
+  PD_IP_RISK: { dataType: '标签', dataCategory: '风险标签' },
+  PD_BEHAVIOR_RISK: { dataType: '标签', dataCategory: '行为标签' },
+  SHGJ_ENTERPRISE_JUDICIAL: { dataType: '核验', dataCategory: '资质核验' },
+}
+
+/**
  * 全量产品 = 种子 + 人工补丁叠加，并回填派生只读位 mappingConfigured
  * 同 id 只覆盖副本中出现过的字段（保留种子其余字段），新建产品追加在列表末尾，
  * 种子原有顺序不变，保证列表可复现。
  */
 function withDerivedFlags(p: ArchiveProduct): ArchiveProduct {
+  const cls = SEED_DATA_CLASSIFICATION[String(p.id)]
   // 映射是否已配置只问映射模块的登记处，人工副本里即使存着旧值也以登记结果为准
-  return { ...p, mappingConfigured: isMappingConfigured(String(p.id)) }
+  return {
+    ...p,
+    dataType: p.dataType || cls?.dataType,
+    dataCategory: p.dataCategory || cls?.dataCategory,
+    mappingConfigured: isMappingConfigured(String(p.id)),
+  }
 }
 
 export function loadArchiveProducts(): ArchiveProduct[] {
@@ -770,16 +838,21 @@ export function resetArchiveProducts() {
 }
 
 /**
- * 由业务事件推导「应处于的状态」——需求文档 R129 要求六大状态由事件写入、不开放人工任意改。
- * 本函数只负责「技术档案是否齐备」这一段可静态判定的规则，
- * 引入中→待评估→已上线等跨模块事件（评估结论、上线审批）后续接同一入口扩展。
- * @returns 若产品当前状态与技术档案齐备度矛盾，返回应切换的状态；否则返回 undefined
+ * 由技术档案齐备度推导「应处于的状态」（注册外数弹窗与详情页编辑共用同一规则）：
+ *   - 接口信息 + 标准化外数底表均已配置 → 已上线
+ *   - 仅配置其中一项                   → 待完善技术档案
+ *   - 两项均未配置                     → 引入中
+ * 待评估 / 已归档由评估结论、归档等跨模块业务事件写入，技术档案齐备度不再回写这两档。
+ * @returns 若产品当前状态与齐备度矛盾，返回应切换的状态；否则返回 undefined
  */
 export function deriveTechProfileStatus(p: ArchiveProduct): ArchiveStatus | undefined {
-  // 非批量/回溯型没有落库环节，不参与「待完善技术档案」判定
-  if (!isPersistedType(p.externalDataType)) return undefined
-  const complete = Boolean(p.interfaceNo) && Boolean(p.mappingConfigured) && Boolean(p.targetTable)
-  if (p.status === 'pending_tech_profile' && complete) return 'online'
-  if (p.status === 'online' && !complete) return 'pending_tech_profile'
-  return undefined
+  if (p.status === 'pending_evaluation' || p.status === 'archived') return undefined
+  const hasInterface = hasInterfaceConfigured(p)
+  const hasTable = hasTargetTable(p)
+  const target: ArchiveStatus = hasInterface && hasTable
+    ? 'online'
+    : hasInterface || hasTable
+      ? 'pending_tech_profile'
+      : 'importing'
+  return target === p.status ? undefined : target
 }

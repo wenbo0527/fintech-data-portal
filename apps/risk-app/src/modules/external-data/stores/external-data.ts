@@ -8,6 +8,21 @@ import {
 } from '@/modules/external-data/api/task'
 import { getBurndown, getWarnings } from '@/modules/external-data/api/monitor'
 
+/** 服务申请记录的人工副本：与档案产品副本同一约定，localStorage 优先于演示种子 */
+const SERVICE_RECORDS_KEY = 'external_service_records_v1'
+
+function readServiceOverlay(): any[] {
+  try {
+    const raw = localStorage.getItem(SERVICE_RECORDS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch { return [] }
+}
+
+function writeServiceOverlay(list: any[]) {
+  try { localStorage.setItem(SERVICE_RECORDS_KEY, JSON.stringify(list)) } catch { /* 忽略存储不可用 */ }
+}
+
 export interface Pagination { page: number; pageSize: number; total: number }
 export interface EvaluationReport { id: string | number; supplier?: string; reportType?: string; status?: string; createdAt?: string; score?: number; title?: string }
 export interface EvaluationDetail { id: string | number; title?: string; status?: string; score?: number; content?: unknown; fields?: Record<string, unknown> }
@@ -206,43 +221,76 @@ export const useExternalDataStore = defineStore('externalData', {
     async fetchServices() {
       this.error = null
       try {
-        const types = ['在线批量调用', '外数离线回溯申请', '周期跑批任务申请', '全量特征回溯申请', '风险合规离线回溯申请', '外数线上调用服务申请', '外数回溯落库申请']
-        const statuses = ['draft', 'approving', 'executing', 'completed']
-        const creators = ['张三', '李四', '王五', '赵六', '孙七']
-        
-        const base = (this.products || []).map((p: any, idx: number) => {
-          const now = new Date()
-          const createTime = new Date(now.getTime() - (idx + 1) * 24 * 60 * 60 * 1000).toISOString()
-          
-          return {
-            id: String(p.id ?? idx + 1),
-            name: p.name ? `${p.name}-服务` : `外数服务-${idx + 1}`,
-            serviceType: types[idx % types.length],
+        if (!this.products.length) await this.fetchProducts()
+        const now = Date.now()
+        /** 每个档案各生成一条在线调用 + 一条离线回溯，日期/条数按索引确定性派生，刷新不跳变 */
+        const seed = (this.products || []).flatMap((p: any, idx: number) => {
+          const createdAt = new Date(now - (idx + 1) * 24 * 60 * 60 * 1000).toISOString()
+          const configs = [
+            {
+              serviceType: '在线批量调用', label: '在线调用',
+              status: idx % 2 === 0 ? 'completed' : 'executing',
+              sampleCount: 35000 + (idx * 137) % 45000,
+              description: `${p.name} 在线批量调用申请：用于风控策略迭代的样本核验与模型回测。`,
+            },
+            {
+              serviceType: '外数离线回溯申请', label: '离线回溯',
+              status: idx % 3 === 0 ? 'approving' : 'completed',
+              sampleCount: 12000 + (idx * 311) % 38000,
+              description: `${p.name} 离线回溯申请：回溯历史样本用于特征衍生与效果评估。`,
+            },
+          ]
+          return configs.map((cfg, i) => ({
+            id: `SVC-${p.productCode || p.id || idx + 1}-${i}`,
+            name: `${p.name}-${cfg.label}`,
+            serviceType: cfg.serviceType,
             relatedProduct: p.name || `外数产品-${idx + 1}`,
-            description: p.description || '自动生成的服务描述',
-            status: statuses[idx % statuses.length],
-            creator: creators[idx % creators.length],
-            createdAt: createTime
-          }
+            // 稳定锚点：展示名可能改，productCode/id/接口号才是与外数档案的关联键
+            relatedProductId: String(p.productCode || p.id || ''),
+            relatedProductIds: [p.id, p.productCode, p.interfaceNo].filter(Boolean).map(String),
+            description: cfg.description,
+            status: cfg.status,
+            creator: ['张三', '李四', '王五'][idx % 3],
+            createdAt: new Date(new Date(createdAt).getTime() - i * 6 * 60 * 60 * 1000).toISOString(),
+            completedAt: cfg.status === 'completed' ? new Date(now - (idx + 1) * 12 * 60 * 60 * 1000).toISOString() : '',
+            sampleCount: cfg.sampleCount,
+            applyData: { sampleSummary: { count: 1, rows: cfg.sampleCount } },
+          }))
         })
-        this.services = base
+        this.services = [...readServiceOverlay(), ...seed]
       } catch (e: any) {
         this.error = e?.message ?? '获取服务列表失败'
       }
     },
-    async createService(payload: { name: string; serviceType?: string; description?: string; relatedProduct?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[] }) {
+    async createService(payload: { name: string; serviceType?: string; description?: string; relatedProduct?: string | string[]; relatedProductId?: string; relatedProductIds?: string[]; status?: string; sampleCount?: number; completedAt?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[] }) {
       this.error = null
       try {
+        if (!this.products.length) await this.fetchProducts()
         const id = Date.now().toString()
+        // 申请侧可能只带目录产品名/接口号，这里补挂档案 id，保证档案「服务记录」能反查到
+        const related = Array.isArray(payload.relatedProduct) ? payload.relatedProduct : [payload.relatedProduct || '']
+        const keys = [...related, ...(payload.relatedProductIds || []), payload.relatedProductId || ''].filter(Boolean).map(String)
+        const archiveIds = (this.products || [])
+          .filter((p: any) => keys.some((k) => k === String(p.id) || k === String(p.productCode) || k === String(p.interfaceNo) || k === String(p.name)))
+          .map((p: any) => String(p.id))
+        const sampleRows = Array.isArray(payload.applyData?.samples)
+          ? payload.applyData.samples.reduce((sum: number, s: any) => sum + Number(s?.rows || 0), 0)
+          : 0
+        const sampleCount = Number(payload.sampleCount ?? payload.applyData?.sampleSummary?.rows ?? sampleRows ?? 0) || 0
         const item = {
           id,
           name: payload.name,
           serviceType: payload.serviceType || '在线批量调用',
           relatedProduct: payload.relatedProduct || '',
+          relatedProductId: payload.relatedProductId || archiveIds[0] || '',
+          relatedProductIds: Array.from(new Set([...(payload.relatedProductIds || []), ...archiveIds])),
           description: payload.description || '',
-          status: 'draft',
+          status: payload.status || 'draft',
+          sampleCount,
+          completedAt: payload.completedAt || (payload.status === 'completed' ? new Date().toISOString() : ''),
           creator: '当前用户',
           createdAt: new Date().toISOString(),
+          userCreated: true,
           accompanyPlan: payload.accompanyPlan || {},
           workflow: Array.isArray(payload.workflow) ? payload.workflow : [],
           templateKey: payload.templateKey,
@@ -258,13 +306,14 @@ export const useExternalDataStore = defineStore('externalData', {
           ]
         }
         this.services = [item, ...(this.services || [])]
+        writeServiceOverlay(this.services.filter((s: any) => s.userCreated))
         return true
       } catch (e: any) {
         this.error = e?.message ?? '创建服务失败'
         return false
       }
     },
-    async updateService(id: string, payload: Partial<{ name: string; serviceType?: string; description?: string; relatedProduct?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; status?: string; currentStage?: string; stages?: any[] }>) {
+    async updateService(id: string, payload: Partial<{ name: string; serviceType?: string; description?: string; relatedProduct?: string | string[]; relatedProductId?: string; relatedProductIds?: string[]; status?: string; completedAt?: string; sampleCount?: number; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[] }>) {
       this.error = null
       try {
         const idx = (this.services || []).findIndex((x: any) => String(x.id) === String(id))
@@ -273,9 +322,11 @@ export const useExternalDataStore = defineStore('externalData', {
         const next = {
           ...prev,
           ...payload,
+          completedAt: payload.completedAt ?? (payload.status === 'completed' && !prev.completedAt ? new Date().toISOString() : prev.completedAt || ''),
           workflow: Array.isArray(payload?.workflow) ? payload?.workflow : (prev.workflow || [])
         }
         ;(this.services as any[]).splice(idx, 1, next)
+        writeServiceOverlay(this.services.filter((s: any) => s.userCreated))
         return true
       } catch (e: any) {
         this.error = e?.message ?? '更新服务失败'

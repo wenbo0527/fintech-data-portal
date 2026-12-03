@@ -75,6 +75,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '表详情' }
       },
       {
+        path: 'discovery/data-map-v2',
+        name: 'data-map-v2',
+        component: () => import('../pages/datamap-demo/index.vue'),
+        meta: { title: '数据地图新版 Demo' }
+      },
+      {
         path: 'discovery/credit',
         name: 'credit',
         component: () => import('../pages/credit/index.vue'),
@@ -726,6 +732,13 @@ const routes: RouteRecordRaw[] = [
         name: 'exploration',
         component: () => import('../pages/exploration/index.vue'),
         meta: { title: '数据探索' }
+      },
+      // ===== 股权管理(与数据发现/数据管理/数据探索并列的应用模块)=====
+      {
+        path: 'equity-management',
+        name: 'equity-management',
+        component: () => import('../pages/equity-management/index.vue'),
+        meta: { title: '股权管理' }
       },
       {
         path: 'exploration/workflows',

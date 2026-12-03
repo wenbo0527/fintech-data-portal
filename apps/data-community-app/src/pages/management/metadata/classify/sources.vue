@@ -123,9 +123,18 @@ const auth = computed(() => resolveClassifyAuth(roleStore.currentRole))
 const roleDef = computed(() => ROLE_DEFINITIONS[roleStore.currentRole])
 const scopeLabel = computed(() => scopeText(auth.value))
 
+/**
+ * 可见表口径与表列表页严格一致：先按 schema 权限裁剪，
+ * 再对查看权限（只读消费档）只留已维护分级分类的表（R28）。
+ */
+const visibleTablesOf = (tables: ClassifySystemView['tables']) => {
+  const scoped = ClassifyStore.filterTables(tables, auth.value.schemas)
+  return auth.value.seePendingStats ? scoped : scoped.filter(t => t.coverage === 100)
+}
+
 const systems = computed(() =>
   ClassifyStore.systems().map(sys => {
-    const tables = ClassifyStore.filterTables(sys.tables, auth.value.schemas)
+    const tables = visibleTablesOf(sys.tables)
     const visible = ClassifyStore.statsFor(tables)
     return {
       ...sys,
@@ -139,7 +148,7 @@ const systems = computed(() =>
 
 /** 顶部统计 = 各数据源可见表汇总（与卡片相加一致，不再读写死的 classifyStats） */
 const stats = computed<ClassifyStats>(() =>
-  ClassifyStore.statsFor(systems.value.flatMap(s => ClassifyStore.filterTables(s.tables, auth.value.schemas)))
+  ClassifyStore.statsFor(systems.value.flatMap(s => visibleTablesOf(s.tables)))
 )
 
 const iconMap: Record<string, any> = {

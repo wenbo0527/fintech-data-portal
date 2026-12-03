@@ -12,18 +12,31 @@ import { computed, ref } from 'vue'
 import {
   SEED_IMPORT_RUNS,
   SEED_IMPORT_TASKS,
+  buildMockErrorRows,
   deriveTaskStatus,
   recordFromImportTask,
   targetDatabasesOf,
   targetTablesOf
 } from '@/mock/service/import-tasks'
+import {
+  buildBatchLabel,
+  buildStreamLoadRequest,
+  mapResponseStatusToRun,
+  resolveStreamLoadAccount,
+  splitRowsIntoBatches,
+  synthesizeBatchResponse,
+  type StreamLoadOutcome
+} from '@/mock/service/stream-load'
+import { useUqDbAccountStore } from '@/stores-dca/unified-query/db-account'
 import type { DataSource } from '@/mock/service/sync-tasks-types'
 import type {
   CreateImportTaskInput,
   ImportRecord,
   ImportRun,
   ImportRunStatus,
-  ImportTask
+  ImportTask,
+  StreamLoadBatch,
+  StreamLoadGate
 } from '@/mock/service/import-tasks-types'
 
 /* ───────── 编号生成 ───────── */
@@ -47,6 +60,12 @@ function nowStamp(): string {
   const d = new Date()
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+/** 缺行数信息时按平均行宽估算(mock 口径,仅用于分批发演示) */
+const AVG_ROW_BYTES = 96
+function estimateRows(fileSize: number): number {
+  return Math.max(1, Math.round((fileSize || 0) / AVG_ROW_BYTES))
 }
 
 /* ───────── Store ───────── */
@@ -147,6 +166,16 @@ export const useImportTaskStore = defineStore('importTask', () => {
     return tasks.value.find(t => t.id === id) ?? null
   }
 
+  /** 按文件指纹查历史成功导入,用于创建页重复提示 */
+  function findDuplicateByFingerprint(fingerprint: string, excludeTaskId?: string): ImportRecord | null {
+    if (!fingerprint) return null
+    return (
+      records.value.find(
+        r => r.fileFingerprint === fingerprint && r.id !== excludeTaskId && r.runStatus === 'success'
+      ) ?? null
+    )
+  }
+
   /** 某任务的全部运行(倒序) */
   function getRunsByTaskId(taskId: string): ImportRun[] {
     return runsForTask(taskId)
@@ -155,6 +184,31 @@ export const useImportTaskStore = defineStore('importTask', () => {
   /** 数据源展示名 */
   function datasourceLabel(d: DataSource): string {
     return d === 'doris' ? 'Doris' : 'Hive'
+  }
+
+  /**
+   * StreamLoad 写权限门禁:目标为 Doris 时判断「用哪个账号写、能否写」。
+   * 个人自助账号固定只读(项目既有口径),因此大多数情况会回落平台 ETL 服务账号;
+   * 两者都未覆盖目标库时阻断,并给出可执行的引导文案。
+   */
+  function canStreamLoadTo(datasource: DataSource, cluster: string, database: string): StreamLoadGate {
+    if (datasource !== 'doris') {
+      return { ok: true, account: '', accountKind: 'personal', reason: 'ok', note: '' }
+    }
+    const accountStore = useUqDbAccountStore()
+    const g = accountStore.dorisGrant
+    return resolveStreamLoadAccount({
+      cluster,
+      database,
+      personal: g
+        ? {
+            accountName: g.accountName,
+            privilege: g.privilege,
+            status: g.status,
+            databases: g.databases
+          }
+        : null
+    })
   }
 
   // ─────────── 写操作 ───────────
@@ -176,9 +230,12 @@ export const useImportTaskStore = defineStore('importTask', () => {
       delimiterLabel: input.delimiterLabel,
       encoding: input.encoding,
       hasHeader: input.hasHeader,
+      escapeStyle: input.escapeStyle ?? 'double',
+      fileFingerprint: input.fileFingerprint,
       columns: input.columns.map(c => ({ ...c })),
       writeMode: input.writeMode,
       skipErrorRows: input.skipErrorRows,
+      streamLoad: input.streamLoad ? { ...input.streamLoad } : undefined,
       status: input.draft ? 'disabled' : 'enabled',
       creator: input.creator,
       draft: input.draft,
@@ -192,11 +249,13 @@ export const useImportTaskStore = defineStore('importTask', () => {
 
   /**
    * 模拟执行一次导入:pending → running → success / failed
-   * 单次语义下约 25% 概率失败,用于演示重跑
+   * - Doris(有 streamLoad 配置):按批次回放 StreamLoad 协议,逐批回填 FE 响应指标
+   * - Hive(无 streamLoad):沿用原直写模拟(约 25% 概率失败,用于演示重跑)
    */
   function submitRun(taskId: string, opts: { note?: string } = {}): ImportRun {
     const task = getTaskById(taskId)
     if (!task) throw new Error(`任务不存在: ${taskId}`)
+    const runSeq = runsForTask(taskId).length + 1
     const run: ImportRun = {
       id: nextRunId(taskId),
       taskId,
@@ -208,12 +267,22 @@ export const useImportTaskStore = defineStore('importTask', () => {
       costMs: 0,
       startedAt: nowStamp(),
       finishedAt: '',
-      note: opts.note
+      note: opts.note,
+      loadMode: task.streamLoad ? 'stream_load' : 'direct'
     }
     runs.value.unshift(run)
     task.status = 'running'
     task.lastRunAt = run.startedAt
+    if (task.streamLoad) {
+      runStreamLoad(task, run, runSeq)
+      return run
+    }
+    runDirect(task, run)
+    return run
+  }
 
+  /** Hive 直写链路(改造前逻辑,一行未动) */
+  function runDirect(task: ImportTask, run: ImportRun): void {
     setTimeout(() => {
       const cur = runs.value.find(r => r.id === run.id)
       if (cur) cur.status = 'running'
@@ -235,17 +304,109 @@ export const useImportTaskStore = defineStore('importTask', () => {
         cur.errorMessage = task.tableMode === 'new'
           ? `建表失败:目标 ${datasourceLabel(task.targetDatasource)} 表 ${task.targetDatabase}.${task.targetTable} 无建表权限,任务终止。`
           : '字段类型不匹配:存在无法转换的列,已阻断写入。请核对分隔符/编码与字段类型后重跑。'
+        cur.errorRows = buildMockErrorRows({
+          status: cur.status,
+          rowsRejected: cur.rowsRejected,
+          errorMessage: cur.errorMessage,
+          fileName: task.fileName
+        })
         task.status = 'failed'
       } else {
         cur.status = 'success'
         const rejected = task.skipErrorRows ? Math.floor(rowsRead * 0.0006) : 0
         cur.rowsRejected = rejected
         cur.rowsWritten = rowsRead - rejected
+        cur.errorRows = buildMockErrorRows({
+          status: cur.status,
+          rowsRejected: rejected,
+          errorMessage: cur.errorMessage,
+          fileName: task.fileName
+        })
         task.status = 'success'
       }
     }, totalCost)
+  }
 
-    return run
+  /**
+   * Doris StreamLoad 链路:按批次逐次 PUT _stream_load。
+   * 每批产出真实形态的 FE 响应(Status/NumberTotalRows/NumberFilteredRows/ErrorURL),
+   * 任一批失败即终止后续批次并整体置失败;重跑由 label 的 -r{n} 后缀保证唯一。
+   */
+  function runStreamLoad(task: ImportTask, run: ImportRun, runSeq: number): void {
+    const cfg = task.streamLoad
+    if (!cfg) return
+    const rowsTotal = cfg.rowsTotal > 0 ? cfg.rowsTotal : estimateRows(task.fileSize)
+    const batches = Math.max(cfg.batches || 1, 1)
+    const planRows = splitRowsIntoBatches(rowsTotal, batches)
+    const retrySeq = Math.max(runSeq - 1, 0)
+    const labelAt = (batchIndex: number) =>
+      buildBatchLabel({ prefix: cfg.labelPrefix, taskId: task.id, runSeq, batchIndex, retrySeq })
+
+    run.request = buildStreamLoadRequest({
+      config: cfg,
+      database: task.targetDatabase,
+      table: task.targetTable,
+      fileName: task.fileName,
+      label: labelAt(1)
+    })
+    run.batches = []
+
+    setTimeout(() => {
+      const cur = runs.value.find(r => r.id === run.id)
+      if (cur && cur.status === 'pending') cur.status = 'running'
+    }, 500)
+
+    // 单批耗时与失败批次(末批失败,便于演示「前几批已写入、整体事务回滚」)
+    const perBatchCost = 900 + Math.floor(Math.random() * 600)
+    const failingBatch = Math.random() < 0.2 ? batches - 1 : -1
+    const failOutcome: StreamLoadOutcome = task.tableMode === 'new' ? 'fail' : 'quality_failed'
+    const bytesPerBatch = Math.max(Math.round(task.fileSize / batches), 1)
+
+    planRows.forEach((rows, i) => {
+      setTimeout(() => {
+        const cur = runs.value.find(r => r.id === run.id)
+        if (!cur || cur.status === 'failed') return
+        const label = labelAt(i + 1)
+        const outcome: StreamLoadOutcome = i === failingBatch ? failOutcome : 'success'
+        const response = synthesizeBatchResponse({
+          config: cfg,
+          database: task.targetDatabase,
+          label,
+          rowsRead: rows,
+          loadBytes: bytesPerBatch,
+          outcome,
+          costMs: perBatchCost * 12
+        })
+        const batch: StreamLoadBatch = {
+          index: i + 1,
+          label,
+          rowsRead: rows,
+          response,
+          startedAt: cur.startedAt,
+          finishedAt: nowStamp()
+        }
+        cur.batches = [...(cur.batches ?? []), batch]
+        cur.rowsRead += response.NumberTotalRows
+        cur.rowsWritten += response.NumberLoadedRows
+        cur.rowsRejected += response.NumberFilteredRows
+        cur.costMs += response.LoadTimeMs
+
+        const mapped = mapResponseStatusToRun(response, cfg)
+        cur.status = mapped.status
+        cur.errorMessage = mapped.errorMessage
+        cur.errorRows = buildMockErrorRows({
+          status: cur.status,
+          rowsRejected: cur.rowsRejected,
+          errorMessage: cur.errorMessage,
+          fileName: task.fileName
+        })
+        if (mapped.status === 'failed' || i === planRows.length - 1) {
+          cur.finishedAt = nowStamp()
+          // 任务级状态只有 success / failed(不承接 run 的 running / pending)
+          task.status = mapped.status === 'failed' ? 'failed' : 'success'
+        }
+      }, 900 + perBatchCost * (i + 1))
+    })
   }
 
   /**
@@ -266,7 +427,7 @@ export const useImportTaskStore = defineStore('importTask', () => {
       const run = runs.value.find(r => r.id === id)
       if (run) task = getTaskById(run.taskId)
     }
-    if (!task || task.status !== 'failed') return null
+    if (!task || (task.status !== 'failed' && task.status !== 'disabled')) return null
     const newRun = submitRun(task.id, { note: '重跑' })
     return recordFromImportTask(task, [newRun, ...runs.value])
   }
@@ -310,8 +471,10 @@ export const useImportTaskStore = defineStore('importTask', () => {
     // methods
     getById,
     getTaskById,
+    findDuplicateByFingerprint,
     getRunsByTaskId,
     datasourceLabel,
+    canStreamLoadTo,
     createTask,
     submitRun,
     submit,

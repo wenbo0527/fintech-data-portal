@@ -4,6 +4,9 @@
  * v3.3+: 包含完整 creditApplications / loanProducts 关系映射
  */
 
+/** 精确搜索支持的客户标识类型；user 为统一入口，自动识别用户ID/客户号/手机号/身份证号 */
+export type ExactSearchKey = 'userId' | 'phone' | 'idCard' | 'loanNo' | 'user'
+
 // 精确搜索 Mock 用户数据
 export const mockUsers: Record<string, any> = {
   '887123': {
@@ -1216,6 +1219,76 @@ export async function fetchUserInfo(userId: string): Promise<any> {
     message: '未找到该用户信息',
     userId
   }
+}
+
+/**
+ * 按标识类型精确反查用户ID。
+ * Mock 中的手机号/身份证号为脱敏串，按「非 * 位必须一致」匹配，未脱敏值走等值匹配。
+ */
+function matchExactValue (source: unknown, keyword: string): boolean {
+  if (source === null || source === undefined) {return false}
+  const raw = String(source).trim().toUpperCase()
+  if (!raw.includes('*')) {return raw === keyword}
+  if (raw.length !== keyword.length) {return false}
+  return raw.split('').every((ch, i) => ch === '*' || ch === keyword[i])
+}
+
+/** 统一用户入口：任一标识均归并为同一 userId，匹配顺序为用户ID → 客户号 → 手机号 → 身份证号 */
+function resolveUnifiedUserId (keyword: string): string | null {
+  const value = keyword.trim().toUpperCase()
+  if (!value) {return null}
+
+  if (mockUsers[value]) {return value}
+
+  for (const [userId, user] of Object.entries(mockUsers)) {
+    const basicInfo = user?.basicInfo ?? {}
+    if (matchExactValue(basicInfo.customerNo, value)) {return userId}
+    if (matchExactValue(basicInfo.phone, value)) {return userId}
+    if (matchExactValue(basicInfo.idCard, value)) {return userId}
+  }
+  return null
+}
+
+export function resolveExactSearchUserId (type: ExactSearchKey, keyword: string): string | null {
+  const value = keyword.trim().toUpperCase()
+  if (!value) {return null}
+
+  if (type === 'user') {return resolveUnifiedUserId(value)}
+  if (type === 'userId') {
+    return mockUsers[value] ? value : null
+  }
+
+  for (const [userId, user] of Object.entries(mockUsers)) {
+    if (type === 'phone' && matchExactValue(user?.basicInfo?.phone, value)) {return userId}
+    if (type === 'idCard' && matchExactValue(user?.basicInfo?.idCard, value)) {return userId}
+    if (type === 'loanNo' && (user?.loanRecords || []).some((loan: any) => matchExactValue(loan?.loanNo, value))) {
+      return userId
+    }
+  }
+  return null
+}
+
+/**
+ * 按标识类型精确搜索客户，返回与 fetchUserInfo 同结构的客户详情。
+ * @param type 标识类型（user 统一入口 / 用户ID / 手机号 / 身份证号 / 借据号）
+ * @param keyword 精确值
+ */
+export async function exactSearchCustomer (type: ExactSearchKey, keyword: string): Promise<any> {
+  const userId = resolveExactSearchUserId(type, keyword)
+  if (!userId) {
+    await new Promise(resolve => setTimeout(resolve, 300))
+    return {
+      error: true,
+      errorType: 'CUSTOMER_NOT_FOUND',
+      message: '未找到匹配的客户信息',
+      keywordType: type,
+      keyword: keyword.trim()
+    }
+  }
+
+  const info = await fetchUserInfo(userId)
+  if (info?.error) {return info}
+  return { ...info, matchedBy: type }
 }
 
 /**

@@ -25,29 +25,39 @@
       </div>
     </div>
 
-    <!-- 展开按钮 -->
-    <div 
-      v-if="showLeftExpand" 
-      class="expand-btn left" 
+    <!-- 展开/折叠按钮 -->
+    <div
+      v-if="showLeftExpand"
+      class="expand-btn left"
+      :class="{ 'is-expanded': nodeData.upstreamExpanded, 'is-empty': leftCount === 0 }"
       @click.stop="handleExpand('left')"
-      title="展开上游"
+      :title="leftCount === 0 ? '已到源头' : (nodeData.upstreamExpanded ? '收起上游' : `展开上游（${leftCount} 张表）`)"
     >
-      <IconPlus />
+      <span v-if="leftCount === 0" class="edge-hint">源头</span>
+      <template v-else>
+        <span class="btn-icon">{{ nodeData.upstreamExpanded ? '−' : '+' }}</span>
+        <span v-if="!nodeData.upstreamExpanded && leftCount > 1" class="btn-badge">{{ leftCount }}</span>
+      </template>
     </div>
-    <div 
-      v-if="showRightExpand" 
-      class="expand-btn right" 
+    <div
+      v-if="showRightExpand"
+      class="expand-btn right"
+      :class="{ 'is-expanded': nodeData.downstreamExpanded, 'is-empty': rightCount === 0 }"
       @click.stop="handleExpand('right')"
-      title="展开下游"
+      :title="rightCount === 0 ? '已到末端' : (nodeData.downstreamExpanded ? '收起下游' : `展开下游（${rightCount} 张表）`)"
     >
-      <IconPlus />
+      <span v-if="rightCount === 0" class="edge-hint">末端</span>
+      <template v-else>
+        <span class="btn-icon">{{ nodeData.downstreamExpanded ? '−' : '+' }}</span>
+        <span v-if="!nodeData.downstreamExpanded && rightCount > 1" class="btn-badge">{{ rightCount }}</span>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed, inject, onMounted, ref } from 'vue'
-import { IconApps, IconStorage, IconPlus, IconCode, IconDashboard, IconFile } from '@arco-design/web-vue/es/icon'
+import { IconApps, IconStorage, IconCode, IconDashboard, IconFile } from '@arco-design/web-vue/es/icon'
 
 const props = defineProps({
   node: {
@@ -141,16 +151,19 @@ const statusText = computed(() => {
 })
 
 // 按钮显示逻辑
+const leftCount = computed(() => nodeData.value.upstreamCount ?? 0)
+const rightCount = computed(() => nodeData.value.downstreamCount ?? 0)
+
 const showLeftExpand = computed(() => {
-  const { type, upstreamExpanded } = nodeData.value
-  // 主节点或上游节点可以展开左侧，且未展开过
-  return (type === 'main' || type === 'upstream') && !upstreamExpanded
+  const { type } = nodeData.value
+  // 主节点或上游节点可展开/收起左侧
+  return type === 'main' || type === 'upstream'
 })
 
 const showRightExpand = computed(() => {
-  const { type, downstreamExpanded } = nodeData.value
-  // 主节点或下游节点可以展开右侧，且未展开过
-  return (type === 'main' || type === 'downstream') && !downstreamExpanded
+  const { type } = nodeData.value
+  // 主节点或下游节点可展开/收起右侧
+  return type === 'main' || type === 'downstream'
 })
 
 const handleExpand = (direction) => {
@@ -192,10 +205,56 @@ const handleExpand = (direction) => {
   transition: all 0.2s;
 }
 
+.btn-icon {
+  font-weight: 600;
+  line-height: 1;
+}
+
+.btn-badge {
+  position: absolute;
+  top: -7px;
+  right: -8px;
+  min-width: 16px;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 4px;
+  background: var(--subapp-primary);
+  color: #fff;
+  font-size: 10px;
+  border-radius: 8px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.expand-btn.is-expanded {
+  background: var(--subapp-primary);
+  color: #fff;
+}
+
+.expand-btn.is-empty {
+  width: auto;
+  padding: 0 6px;
+  border-style: dashed;
+  border-color: var(--subapp-border);
+  color: var(--subapp-text-tertiary);
+  cursor: default;
+  font-size: 10px;
+}
+
+.edge-hint {
+  line-height: 1;
+}
+
 .expand-btn:hover {
   background: var(--subapp-primary);
   color: #fff;
   transform: translateY(-50%) scale(1.1);
+}
+
+.expand-btn.is-empty:hover {
+  background: #fff;
+  color: var(--subapp-text-tertiary);
+  transform: translateY(-50%);
 }
 
 .expand-btn.left {

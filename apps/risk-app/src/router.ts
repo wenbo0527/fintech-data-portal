@@ -58,7 +58,7 @@ const routes: RouteRecordRaw[] = [
         path: '/variable-management',
         name: 'VariableManagement',
         component: () => import('./modules/variable-hub/pages/variable-management/index.vue'),
-        meta: { title: '特征字典' }
+        meta: { title: '特征清单' }
       },
       {
         path: '/variable-management/detail/:id/:mode?',
@@ -535,6 +535,18 @@ const routes: RouteRecordRaw[] = [
         name: 'RiskModelEvaluation',
         component: () => import('./modules/offline-model/pages/modelEvaluation/index.vue'),
         meta: { title: '模型评估', icon: 'icon-chart-line' }
+      },
+      // ========== 陪跑计划（此前菜单可见但主路由未挂载）==========
+      {
+        path: '/accompany',
+        name: 'RiskAccompany',
+        component: () => import('./modules/accompany/pages/Layout.vue'),
+        meta: { title: '陪跑计划', icon: 'icon-user' },
+        children: [
+          { path: '', name: 'RiskAccompanyList', component: () => import('./modules/accompany/pages/index.vue'), meta: { title: '陪跑计划' } },
+          { path: 'create', name: 'RiskAccompanyCreate', component: () => import('./modules/accompany/pages/create.vue'), meta: { title: '创建陪跑' } },
+          { path: 'result', name: 'RiskAccompanyResult', component: () => import('./modules/accompany/pages/result.vue'), meta: { title: '陪跑结果' } }
+        ]
       }
     ]
   }

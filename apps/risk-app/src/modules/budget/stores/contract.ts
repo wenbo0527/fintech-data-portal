@@ -31,6 +31,8 @@ export interface ContractItem {
   initialOccupiedAmount?: number
   // PRD I03: 合同中外数名称（按外数 ID 存储）
   externalProductNames?: Record<string, string>
+  /** 合同显式关联的外数档案 ID（productCode/id） */
+  externalProductIds?: string[]
 }
 
 export interface ContractListParams {

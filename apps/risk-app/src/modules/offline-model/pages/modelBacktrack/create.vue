@@ -34,7 +34,7 @@
           </template>
           <a-form :model="modelForm" layout="vertical">
             <a-row :gutter="16">
-              <a-col :span="12">
+              <a-col :span="8">
                 <a-form-item label="任务名称">
                   <a-input
                     v-model="modelForm.taskName"
@@ -44,7 +44,19 @@
                   />
                 </a-form-item>
               </a-col>
-              <a-col :span="12">
+              <a-col :span="8">
+                <a-form-item label="模型来源">
+                  <a-radio-group v-model="modelForm.modelSource">
+                    <a-radio v-for="option in modelSourceOptions" :key="option.value" :value="option.value">
+                      {{ option.label }}
+                    </a-radio>
+                  </a-radio-group>
+                  <div v-if="modelForm.modelSource === MODEL_SOURCES.TONGDUN" class="field-hint model-source-hint">
+                    仅支持标准命名从特征带入
+                  </div>
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
                 <a-form-item label="模型与版本" required>
                   <a-cascader
                     v-model="modelForm.modelVersion"
@@ -1211,8 +1223,14 @@ const fullSQL = computed(() => {
   return sampleForm.value.sqlWhere ? `${baseSQL.value} WHERE ${sampleForm.value.sqlWhere}` : baseSQL.value
 })
 
+// 模型来源：回溯注册 / 同盾注册（仅支持标准命名从特征带入）
+const MODEL_SOURCES = { REGISTRY: 'modelRegistry', TONGDUN: 'tongdunRegistry' }
+const modelSourceOptions = [
+  { label: '回溯注册', value: MODEL_SOURCES.REGISTRY },
+  { label: '同盾注册', value: MODEL_SOURCES.TONGDUN }
+]
 // 模型
-const modelForm = ref({ serviceName: '', selectedVersion: '', modelVersion: [], taskName: '' })
+const modelForm = ref({ modelSource: MODEL_SOURCES.REGISTRY, serviceName: '', selectedVersion: '', modelVersion: [], taskName: '' })
 const platformServices = ref([])
 const modelInputs = ref([])
 const modelOutputs = ref([])
@@ -1522,6 +1540,7 @@ const prefillFromCopy = async (copyFromId) => {
     const mode = cfg.mode || CREATE_MODES.SINGLE
 
     modelForm.value.taskName = ''
+    modelForm.value.modelSource = cfg.modelSource === MODEL_SOURCES.TONGDUN ? MODEL_SOURCES.TONGDUN : MODEL_SOURCES.REGISTRY
     createMode.value = mode
     sampleForm.value.mode = mode
 
@@ -1769,6 +1788,7 @@ const handleSubmit = async () => {
       table: sampleForm.value.tableNameInput,
       sourceType: sampleForm.value.sourceType,
       mode: sampleForm.value.mode,
+      modelSource: modelForm.value.modelSource,
       serviceName: modelForm.value.serviceName,
       version: modelForm.value.selectedVersion,
       // 模型产物文件：拉取成功后随任务下发，详情页只读回显
@@ -1905,6 +1925,7 @@ const handleCancel = () => {
 .field-status.success { color: rgb(var(--green-6)); }
 .field-status.error { color: rgb(var(--red-6)); }
 .field-hint { color: var(--color-text-3); font-size: 12px; }
+.model-source-hint { margin-top: 4px; }
 
 /* 模型产物文件 */
 .model-file-row { display: flex; flex-direction: column; gap: 8px; }

@@ -74,27 +74,33 @@
         </a-col>
         <a-col :span="12">
           <a-form-item label="二级业务目录" required>
-            <a-input v-model="form.category_l2" />
+            <a-select v-model="form.category_l2" allow-search allow-clear placeholder="请选择">
+              <a-option v-for="l2 in categoryOptions(2)" :key="l2" :value="l2">{{ l2 }}</a-option>
+            </a-select>
           </a-form-item>
         </a-col>
       </a-row>
       <a-row :gutter="16">
         <a-col :span="12">
           <a-form-item label="三级业务目录" required>
-            <a-input v-model="form.category_l3" />
+            <a-select v-model="form.category_l3" allow-search allow-clear placeholder="请选择">
+              <a-option v-for="l3 in categoryOptions(3)" :key="l3" :value="l3">{{ l3 }}</a-option>
+            </a-select>
           </a-form-item>
         </a-col>
         <a-col :span="12">
           <a-form-item label="四级业务目录" required>
-            <a-input v-model="form.category_l4" />
+            <a-select v-model="form.category_l4" allow-search allow-clear placeholder="请选择">
+              <a-option v-for="l4 in categoryOptions(4)" :key="l4" :value="l4">{{ l4 }}</a-option>
+            </a-select>
           </a-form-item>
         </a-col>
       </a-row>
 
-      <!-- 变更原因：审批人判断依据，规格与审批台驳回理由一致 -->
+      <!-- 变更原因：选填；填写后留痕在变更单上，供审批人判断 -->
       <a-form-item
         field="_reason"
-        :label="`变更原因（将留痕在变更单 ${idHint || ''} 上，供审批人判断）`"
+        :label="`变更原因（选填，将留痕在变更单 ${idHint || ''} 上，供审批人判断）`"
         :rules="reasonRules"
       >
         <a-textarea
@@ -147,6 +153,18 @@ const emit = defineEmits<{
 const form = ref<ClassifyField | null>(null)
 const reason = ref('')
 const l1Options = Array.from(new Set(classifyMatrixData.map(i => i.category_l1)))
+/** 二/三/四级目录按上级选择级联收窄，与详情页编辑态保持同一口径 */
+const categoryOptions = (level: 2 | 3 | 4): string[] => {
+  const f = form.value
+  if (!f) return []
+  const rows = classifyMatrixData.filter(i =>
+    (!f.category_l1 || i.category_l1 === f.category_l1) &&
+    (level === 2 || !f.category_l2 || i.category_l2 === f.category_l2) &&
+    (level === 4 || !f.category_l3 || i.category_l3 === f.category_l3)
+  )
+  const key = level === 2 ? 'category_l2' : level === 3 ? 'category_l3' : 'category_l4'
+  return Array.from(new Set(rows.map(i => i[key])))
+}
 
 watch(() => props.field, (f) => {
   if (f) {
@@ -184,7 +202,6 @@ const policyDesc = computed(() =>
 )
 
 const reasonRules = [
-  { required: true, message: '请填写变更原因' },
   { minLength: 5, message: '变更原因不少于 5 个字，便于审批人判断' }
 ]
 
@@ -195,8 +212,8 @@ const handleOk = () => {
     Message.warning('请填写所有必填项')
     return
   }
-  if (reason.value.trim().length < 5) {
-    Message.warning('请填写变更原因（不少于 5 个字）')
+  if (reason.value.trim() && reason.value.trim().length < 5) {
+    Message.warning('变更原因不少于 5 个字')
     return
   }
   const diff = buildFieldDiff(props.field, form.value)

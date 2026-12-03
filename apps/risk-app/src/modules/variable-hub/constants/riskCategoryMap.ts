@@ -12,13 +12,13 @@ export type RiskCategory = 'midloan_behavior' | 'external' | 'credit'
 export const RISK_CATEGORY_OPTIONS = [
   { label: '贷中行为', value: 'midloan_behavior', color: 'arcoblue', description: '11 状态机 · Hbase 元数据' },
   { label: '外数',   value: 'external',         color: 'purple',   description: '5 状态机 · 外部数据服务' },
-  { label: '征信',   value: 'credit',           color: 'gold',     description: '5 状态机 · 人行/三方资信' }
+  { label: '征信',   value: 'credit',           color: 'gold',     description: '5 状态机 · 三方资信' }
 ] as const
 
 export const RISK_CATEGORY_MAP: Record<RiskCategory, { label: string; color: string; description: string }> = {
   midloan_behavior: { label: '贷中行为', color: 'arcoblue', description: '11 状态机 · Hbase 元数据' },
   external:         { label: '外数',   color: 'purple',   description: '5 状态机 · 外部数据服务' },
-  credit:           { label: '征信',   color: 'gold',     description: '5 状态机 · 人行/三方资信' }
+  credit:           { label: '征信',   color: 'gold',     description: '5 状态机 · 三方资信' }
 }
 
 /**

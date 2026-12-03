@@ -7,9 +7,10 @@ const now = new Date().toISOString()
 // 机构全称以《外数档案》R09 的十二家工商登记全称为准（唯一事实源：
 // modules/external-data/mock/creditAgencies.ts），本表 supplierName 不再自写一份口径；
 // supplierCode 仍保留短名，供历史数据与 resolveSupplierId 前缀兜底使用。
-// 已知偏差：SUP-001 仍写作「学信网」，且结算/用量侧多处直接用短名做数据值，属 budget 侧待收。
+// 学信网按 R09 主数据全称登记（SUP-001），supplierCode 保留短名兼容历史数据。
+// 人行征信中心不属于外数范围，已移除 SUP-012，不再进入主体名单与两轴归属表。
 const suppliersMock: Supplier[] = [
-  { id: 'SUP-001', supplierCode: '学信网', supplierName: '学信网', supplierType: 'data_provider', status: 'active', creditRating: 90, registrationDate: now, contactInfo: { company: '学信网', contactPerson: '教务经理', email: 'support@chsi.com.cn', phone: '010-12345678', address: '北京' }, tags: ['教育','认证'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
+  { id: 'SUP-001', supplierCode: '学信网', supplierName: '中国高等教育学生信息网（学信网）', supplierType: 'data_provider', status: 'active', creditRating: 90, registrationDate: now, contactInfo: { company: '中国高等教育学生信息网（学信网）', contactPerson: '教务经理', email: 'support@chsi.com.cn', phone: '010-12345678', address: '北京' }, tags: ['教育','认证'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
   { id: 'SUP-002', supplierCode: '百行', supplierName: '百行征信有限公司', supplierType: 'data_provider', status: 'active', creditRating: 88, registrationDate: now, contactInfo: { company: '百行征信有限公司', contactPerson: '客户经理', email: 'service@bhcredit.cn', phone: '021-98765432', address: '上海' }, tags: ['征信','信用'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
   { id: 'SUP-003', supplierCode: '朴道', supplierName: '朴道征信有限公司', supplierType: 'data_provider', status: 'active', creditRating: 85, registrationDate: now, contactInfo: { company: '朴道征信有限公司', contactPerson: '渠道经理', email: 'bd@pudao.ai', phone: '0755-11223344', address: '深圳' }, tags: ['征信','风控'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
   { id: 'SUP-004', supplierCode: '钱塘', supplierName: '钱塘征信有限公司', supplierType: 'data_provider', status: 'active', creditRating: 84, registrationDate: now, contactInfo: { company: '钱塘征信有限公司', contactPerson: '商务经理', email: 'contact@qiantangdata.cn', phone: '0571-55667788', address: '杭州' }, tags: ['征信'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
@@ -19,8 +20,7 @@ const suppliersMock: Supplier[] = [
   { id: 'SUP-008', supplierCode: '融七牛', supplierName: '北京融七牛信息技术有限公司', supplierType: 'data_provider', status: 'active', creditRating: 78, registrationDate: now, contactInfo: { company: '北京融七牛信息技术有限公司', contactPerson: '商务经理', email: '', phone: '', address: '北京' }, tags: ['数据'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
   { id: 'SUP-009', supplierCode: '上海理想', supplierName: '上海理想信息（集团）有限公司', supplierType: 'data_provider', status: 'active', creditRating: 79, registrationDate: now, contactInfo: { company: '上海理想信息（集团）有限公司', contactPerson: '商务经理', email: '', phone: '', address: '上海' }, tags: ['数据'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
   { id: 'SUP-010', supplierCode: '北京移动', supplierName: '北京移动系统集成有限公司', supplierType: 'data_provider', status: 'active', creditRating: 81, registrationDate: now, contactInfo: { company: '北京移动系统集成有限公司', contactPerson: '商务经理', email: '', phone: '', address: '北京' }, tags: ['通信','数据'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
-  { id: 'SUP-011', supplierCode: '原力金智', supplierName: '原力金智（北京）科技有限公司', supplierType: 'data_provider', status: 'active', creditRating: 77, registrationDate: now, contactInfo: { company: '原力金智（北京）科技有限公司', contactPerson: '商务经理', email: '', phone: '', address: '北京' }, tags: ['数据'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' },
-  { id: 'SUP-012', supplierCode: '人行征信中心', supplierName: '中国人民银行征信中心', supplierType: 'data_provider', status: 'active', creditRating: 95, registrationDate: now, contactInfo: { company: '中国人民银行征信中心', contactPerson: '商务经理', email: '', phone: '', address: '北京' }, tags: ['征信'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' }
+  { id: 'SUP-011', supplierCode: '原力金智', supplierName: '原力金智（北京）科技有限公司', supplierType: 'data_provider', status: 'active', creditRating: 77, registrationDate: now, contactInfo: { company: '原力金智（北京）科技有限公司', contactPerson: '商务经理', email: '', phone: '', address: '北京' }, tags: ['数据'], createdAt: now, updatedAt: now, createdBy: 'admin', updatedBy: 'admin' }
 ]
 
 // PRD R01: 合作机构名称枚举（供外数管理、合同管理、签报管理、结算管理联动使用）
@@ -30,15 +30,16 @@ export const partnerOrgNames: string[] = suppliersMock.map(s => s.supplierName)
  * 签约主体（SUP-ID）→ 外数档案两轴的归属表（2026-11-03 两轴整合的唯一映射）
  *
  * 背景：档案侧只有两轴（合作机构四档 / 供应商，见 external-data/mock/orgDictionaries.ts），
- * 而 budget 侧一直只有「合作机构」一个字段，存的是十二家工商全称 —— 里面既混着持牌征信机构
+ * 而 budget 侧一直只有「合作机构」一个字段，存的是主体工商全称 —— 里面既混着持牌征信机构
  * （百行 / 朴道 / 钱塘），也混着实际出数方（学信网 / 上海数据集团等），一个字段承了两套语义，
  * 正是档案侧刚被拆掉的那个问题。
  *
- * 口径（用户 2026-11-03 选定）：十二家主体与 SUP-ID **一律不动**（签报 partnerOrgs、定价档案、
- * 结算/核销/用量都按 SUP-ID 取值，改键会牵动整条预算链），只给每个主体补上两轴归属：
+ * 口径（用户 2026-11-03 选定，后按外数范围调整）：主体与 SUP-ID 保持不动，人行征信中心不属外数，
+ * 已移除 SUP-012（签报 partnerOrgs、定价档案、结算/核销/用量都按 SUP-ID 取值，改键会牵动整条预算链），
+ * 只给每个主体补上两轴归属：
  *   - 持牌三家（SUP-002/003/004）：合作机构＝百行/朴道/钱塘，供应商轴留空 —— 它们是合规通道，
  *     不是实际供数厂商（BH_* 的数据其实来自京东，PD_* 来自字节，那才是要填的供应商）；
- *   - 其余九家非持牌主体：合作机构＝其他，主体本名即供应商（上海数据集团金融科技 → 档案里登记的
+ *   - 其余八家非持牌主体：合作机构＝其他，主体本名即供应商（上海数据集团金融科技 → 档案里登记的
  *     简称「上数金科」，与 archiveProducts 种子一致）。
  * 反向派生见 subjectOfAxes：档案两轴 → 签约主体，合同/签报继续只认主体一个键。
  */
@@ -54,7 +55,6 @@ const ORG_AXES_BY_SUP_ID: Record<string, { cooperationOrg: string; supplier: str
   'SUP-009': { cooperationOrg: '其他', supplier: '上海理想' },
   'SUP-010': { cooperationOrg: '其他', supplier: '北京移动' },
   'SUP-011': { cooperationOrg: '其他', supplier: '原力金智' },
-  'SUP-012': { cooperationOrg: '其他', supplier: '人行征信中心' },
 }
 
 /** 两轴取值（供合同/签报表单直接用，避免 budget 侧再自写一份枚举） */

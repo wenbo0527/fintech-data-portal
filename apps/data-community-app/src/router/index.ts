@@ -733,6 +733,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../pages/exploration/index.vue'),
         meta: { title: '数据探索' }
       },
+      // ===== 股权管理(与数据发现/数据管理/数据探索并列的应用模块)=====
+      {
+        path: 'equity-management',
+        name: 'equity-management',
+        component: () => import('../pages/equity-management/index.vue'),
+        meta: { title: '股权管理' }
+      },
       {
         path: 'exploration/workflows',
         name: 'workflows',

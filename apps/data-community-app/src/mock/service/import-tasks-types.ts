@@ -3,7 +3,7 @@
  *
  * 需求:
  *   - 新建任务弹窗新增「数据导入任务」类型
- *   - 支持任意分隔符的文本文件(CSV / TSV / 分号 / 竖线 / 自定义)
+ *   - 支持分隔符文本文件(CSV / TSV / 自定义 1-3 字符分隔串)
  *   - 目标数据源:Hive 或 Doris
  *   - 写入方式:写入已有表(文件列 → 表列字段映射)或新建表(从文件表头自动解析列结构)
  *   - 执行方式:单次,保存即执行一次(pending → running → success / failed),失败可重跑
@@ -21,10 +21,17 @@ export type ImportTableMode = 'existing' | 'new'
 export type ImportWriteMode = 'overwrite' | 'append'
 
 /** 任务级状态 */
-export type ImportTaskStatus = 'enabled' | 'disabled' | 'running' | 'success' | 'failed'
+export type ImportTaskStatus = 'enabled' | 'disabled' | 'running' | 'success' | 'failed' | 'draft'
 
 /** 单次运行状态 */
-export type ImportRunStatus = 'pending' | 'running' | 'success' | 'failed'
+export type ImportRunStatus = 'pending' | 'running' | 'success' | 'failed' | 'interrupted'
+
+/** 错误明细行(执行失败或过滤行>0 时展示) */
+export interface ImportErrorRow {
+  lineNo: number
+  raw: string
+  reason: '列数不符' | '类型不符' | '其他'
+}
 
 /** 文件编码 */
 export type ImportEncoding = 'utf-8' | 'gbk' | 'gb2312' | 'latin1'
@@ -175,10 +182,14 @@ export interface ImportPreview {
   columns: ImportColumn[]
   /** 样例数据行(截断展示) */
   sampleRows: string[][]
-  /** 数据总行数(不含表头) */
+  /** 数据总行数(不含表头;逻辑记录口径) */
   totalRows: number
   /** 表头是否被识别(hasHeader 时等于列名来源) */
   headerApplied: boolean
+  /** 物理行数(用于展示字段内换行差异) */
+  physicalRows?: number
+  /** 引号未闭合的逻辑行号 */
+  quoteIssues?: number[]
 }
 
 /** 导入任务的一次执行记录 */
@@ -205,6 +216,8 @@ export interface ImportRun {
   finishedAt: string
   /** 失败原因 */
   errorMessage?: string
+  /** 错误行明细(失败/过滤行>0 时可见) */
+  errorRows?: ImportErrorRow[]
   /** 备注 */
   note?: string
   /** 本次运行的写入链路(缺视为 direct,兼容历史数据) */
@@ -243,6 +256,10 @@ export interface ImportTask {
   encoding: ImportEncoding
   /** 是否含表头 */
   hasHeader: boolean
+  /** 包围符转义方式 */
+  escapeStyle?: 'double' | 'backslash'
+  /** 文件指纹:文件名 + 大小 + 内容摘要 */
+  fileFingerprint?: string
   /** 列定义 / 映射 */
   columns: ImportColumn[]
   /** 写入方式 */
@@ -287,6 +304,8 @@ export interface ImportRecord extends ImportTask {
   startedAt: string
   finishedAt: string
   errorMessage?: string
+  /** 最近一次 run 的错误明细 */
+  errorRows?: ImportErrorRow[]
 }
 
 /** 创建任务表单入参 */
@@ -303,6 +322,8 @@ export interface CreateImportTaskInput {
   delimiterLabel: string
   encoding: ImportEncoding
   hasHeader: boolean
+  escapeStyle?: 'double' | 'backslash'
+  fileFingerprint?: string
   columns: ImportColumn[]
   writeMode: ImportWriteMode
   skipErrorRows: boolean

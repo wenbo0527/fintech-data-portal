@@ -14,6 +14,10 @@
             <template #icon><icon-download /></template>
             下载模板
           </a-button>
+          <a-button @click="openBatchExport">
+            <template #icon><icon-export /></template>
+            批量导出
+          </a-button>
           <a-tooltip :content="auth.canEdit ? '按模板批量补全待分级字段（生成批量变更单，审批通过后生效）' : noEditTip">
             <a-button type="primary" :disabled="!auth.canEdit" @click="openUpload()">
               <template #icon><icon-upload /></template>
@@ -218,6 +222,7 @@
             <template #cell="{ record }">
               <a-space :size="4" wrap>
                 <a-tag v-if="record.pendingFields" color="gray" size="small">{{ record.pendingFields }} 字段待分级</a-tag>
+                <a-tag v-if="pendingOf(record).length" color="orange" size="small" class="tag-link" @click="goApproval">审批中只读</a-tag>
                 <a-tooltip v-if="pendingOf(record).length" :content="pendingTip(record)">
                   <a-tag color="orange" size="small" class="tag-link" @click="goApproval">变更审批中</a-tag>
                 </a-tooltip>
@@ -240,9 +245,16 @@
             <template #cell="{ record }">
               <a-space :size="0">
                 <a-button type="text" size="small" @click="goToDetail(record)">查看</a-button>
-                <template v-if="auth.canEdit">
-                  <a-tooltip :content="editTip(record)">
-                    <a-button type="text" size="small" @click="openEdit(record)">编辑</a-button>
+                <!-- 审批中只读态：本表有在途变更单时编辑入口置灰，引导查看审批进度 -->
+                <template v-if="pendingOf(record).length">
+                  <a-tooltip :content="lockedTip(record)">
+                    <a-button type="text" size="small" disabled>编辑</a-button>
+                  </a-tooltip>
+                  <a-button type="text" size="mini" @click="goApproval">审批进度</a-button>
+                </template>
+                <template v-else-if="auth.canEdit">
+                  <a-tooltip content="进入详情页按字段编辑，整页提交审批">
+                    <a-button type="text" size="small" @click="goEditDetail(record)">编辑</a-button>
                   </a-tooltip>
                 </template>
                 <template v-else>
@@ -259,17 +271,48 @@
       </a-table>
     </a-card>
 
+    <!-- 批量导出：全量 / 分级分类范围两种口径，按当前身份可见表裁剪 -->
+    <a-modal
+      v-model:visible="batchExportVisible"
+      title="批量导出分级分类"
+      :width="640"
+      :mask-closable="false"
+      :ok-text="`导出 ${batchExportTables.length} 张表`"
+      :ok-button-props="{ disabled: batchExportTables.length === 0 }"
+      @ok="confirmBatchExport"
+    >
+      <a-radio-group v-model="batchExportMode" direction="vertical" class="batch-export-modes">
+        <a-radio value="all">
+          <span class="batch-export-mode-title">全量导出</span>
+          <div class="batch-export-mode-tip">导出当前身份可见的全部 {{ visibleTables.length }} 张表</div>
+        </a-radio>
+        <a-radio value="scoped">
+          <span class="batch-export-mode-title">分级分类范围导出</span>
+          <div class="batch-export-mode-tip">
+            <template v-if="isHiveSystem">HIVE：仅 dws / dwd / ads 开头，或 _full / _ss / _d / _m 结尾的表</template>
+            <template v-else>其他业务系统：排除表名含 temp / TEMP 或包含日期格式的表</template>
+          </div>
+        </a-radio>
+      </a-radio-group>
+
+      <a-alert class="batch-export-summary" type="info">
+        <template #title>
+          命中 {{ batchExportTables.length }} 张表 · {{ batchExportFieldTotal }} 个字段（已按当前身份的数据权限裁剪）
+        </template>
+        <div class="batch-export-names">
+          <template v-if="batchExportTables.length">
+            <a-tag v-for="t in batchExportTables.slice(0, 12)" :key="`${t.schema}.${t.table_name}`" size="small">
+              {{ t.schema }}.{{ t.table_name }}
+            </a-tag>
+            <span v-if="batchExportTables.length > 12" class="batch-export-more">…等 {{ batchExportTables.length }} 张</span>
+          </template>
+          <span v-else class="batch-export-more">当前口径下没有可导出的表</span>
+        </div>
+      </a-alert>
+    </a-modal>
+
     <!-- 批量上传弹窗（解析结果落成批量变更单，不直接改分级数据） -->
     <ClassifyUploadModal v-model:visible="uploadVisible" :table-name="uploadTableName" @success="onUploadSuccess" />
-
-    <!-- 字段分级编辑弹窗（复用详情页同一组件，提交即发起审批） -->
-    <ClassifyEditModal
-      v-model:visible="editVisible"
-      :field="editingField"
-      :table-key="editingTableKey"
-      :id-hint="editingInflightHint"
-      @submitted="onEditSubmitted"
-    />
   </div>
 </template>
 
@@ -291,17 +334,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import PageHeader from '@/components-dca/common/PageHeader.vue'
 import ClassifyUploadModal from './components/ClassifyUploadModal.vue'
-import ClassifyEditModal from './components/ClassifyEditModal.vue'
 import { useRoleStore } from '@/stores-dca/role'
 import { ROLE_DEFINITIONS, type UserRole } from '@/types-dca/roles'
 import { ClassifyStore, type ClassifyTableView } from '@/mock-shared/classify-store'
 import {
   ClassifyChangeStore,
   CLASSIFY_STAGE_LABEL,
-  CLASSIFY_LEVEL_POLICY,
   buildBatchDiffs,
-  type ClassifyChangeApply,
-  type ClassifyFieldDiff
+  type ClassifyChangeApply
 } from '@/mock-shared/classify-change-store'
 import {
   resolveClassifyAuth,
@@ -310,8 +350,10 @@ import {
   PERM_APPROVAL_PATH
 } from '@/mock-shared/classify-permission'
 import { SENSITIVITY_COLORS } from '@/mock-shared/classify-constants'
-import type { ClassifyField, SensitivityLevel } from '@/mock-shared/classify-types'
-import { IconUpload, IconDownload, IconRefresh, IconSwap } from '@arco-design/web-vue/es/icon'
+import type { SensitivityLevel } from '@/mock-shared/classify-types'
+import { IconUpload, IconDownload, IconExport, IconRefresh, IconSwap } from '@arco-design/web-vue/es/icon'
+import * as XLSX from 'xlsx'
+import { saveAs } from 'file-saver'
 
 const route = useRoute()
 const router = useRouter()
@@ -341,11 +383,20 @@ const onSwitchRole = (v: unknown) => {
 
 // ---------------- 表列表与统计 ----------------
 const allTables = computed<ClassifyTableView[]>(() => ClassifyStore.tablesOf(systemId.value))
-const visibleTables = computed(() => ClassifyStore.filterTables(allTables.value, auth.value.schemas))
+/** 先按 schema 权限裁剪，再按角色决定是否只留已分级表（只读消费档看不到待分级数据） */
+const schemaVisibleTables = computed(() => ClassifyStore.filterTables(allTables.value, auth.value.schemas))
+const visibleTables = computed(() =>
+  auth.value.seePendingStats
+    ? schemaVisibleTables.value
+    : schemaVisibleTables.value.filter(t => t.coverage === 100)
+)
 const stats = computed(() => ClassifyStore.statsFor(visibleTables.value))
 const tableFieldTotal = computed(() => visibleTables.value.reduce((s, t) => s + t.fields.length, 0))
 const scopeEmptyDesc = computed(() => {
   const name = currentSystem.value?.name || '当前数据源'
+  if (!auth.value.seePendingStats && schemaVisibleTables.value.length) {
+    return `当前身份在「${scopeLabel.value}」范围内暂无已分级表（${name}）`
+  }
   return `当前身份在「${scopeLabel.value}」范围内无可见表（${name}）`
 })
 
@@ -362,6 +413,11 @@ const pendingTip = (t: ClassifyTableView) => {
 const rejectedTip = (t: ClassifyTableView) => {
   const c = rejectedOf(t)
   return c ? `${c.id} 驳回理由：${c.approvalComment || c.dbaComment || '未填写'}` : ''
+}
+/** 审批中只读态提示：列出在途单号与当前环节 */
+const lockedTip = (t: ClassifyTableView) => {
+  const list = pendingOf(t)
+  return `审批中只读：本表有 ${list.length} 张变更单在审（${list.map(c => `${c.id}｜${CLASSIFY_STAGE_LABEL[c.status]}`).join('；')}），审批结束前编辑入口已锁定`
 }
 
 const filterForm = reactive({
@@ -392,6 +448,13 @@ const goHome = () => router.push('/management/metadata/classify/sources')
 const goToDetail = (t: ClassifyTableView) => {
   router.push(`/management/metadata/classify/table/${systemId.value}/${t.schema}/${t.table_name}`)
 }
+/** 「编辑」直达详情页并进入整页编辑态，字段改动在详情页统一提交审批 */
+const goEditDetail = (t: ClassifyTableView) => {
+  router.push({
+    path: `/management/metadata/classify/table/${systemId.value}/${t.schema}/${t.table_name}`,
+    query: { edit: '1' }
+  })
+}
 const goApplyPermission = () => router.push(PERM_APPLY_PATH)
 const goApproval = () => router.push(PERM_APPROVAL_PATH)
 const scrollToSwitch = () => {
@@ -399,53 +462,7 @@ const scrollToSwitch = () => {
   Message.info('请在身份条右侧「切换身份」中选择有编辑权的角色')
 }
 
-// ---------------- ⑤ 编辑 → 提交审批 ----------------
-const editVisible = ref(false)
-const editingField = ref<ClassifyField | null>(null)
-const editingTableKey = ref('')
-const editingInflightHint = ref('')
-
-/** 优先定位到该表首个未定级字段：这正是治理队列里真正需要人处理的东西 */
-const pendingFieldOf = (t: ClassifyTableView): ClassifyField | undefined =>
-  t.fields.find(f => f.sensitivity_level === '' && !ClassifyChangeStore.isFieldInFlight(t.schema, t.table_name, f.field_name))
-const editTip = (t: ClassifyTableView) => {
-  const f = pendingFieldOf(t)
-  if (f) return `编辑未定级字段 ${f.field_name}（${f.field_comment}）`
-  if (t.pendingFields > 0) return '未定级字段均在审批中，可在详情页查看进度'
-  return '本表字段已全部定级，如需调整请到详情页选择字段编辑'
-}
-const openEdit = (t: ClassifyTableView) => {
-  const target = pendingFieldOf(t) || t.fields.find(f => !ClassifyChangeStore.isFieldInFlight(t.schema, t.table_name, f.field_name))
-  if (!target) {
-    Message.info(`「${t.table_name}」的字段全部已定级或均在审批中，请到详情页跟踪审批进度`)
-    return
-  }
-  editingField.value = target
-  editingTableKey.value = `${t.schema}.${t.table_name}`
-  editingInflightHint.value = pendingOf(t).map(c => c.id).join(' / ')
-  editVisible.value = true
-}
 const applicantName = () => roleDef.value?.label || '当前用户'
-const onEditSubmitted = (payload: { diffs: ClassifyFieldDiff[]; reason: string }) => {
-  const tableKey = editingTableKey.value.split('.')
-  const schema = tableKey[0]
-  const tableName = tableKey.slice(1).join('.')
-  try {
-    const c = ClassifyChangeStore.submit({
-      systemId: systemId.value,
-      schema,
-      tableName,
-      diffs: payload.diffs,
-      reason: payload.reason,
-      applicant: applicantName(),
-      applicantDept: roleDef.value?.department || '未填写'
-    })
-    editVisible.value = false
-    notifySubmitted(`${c.id} · 1 个字段`, c)
-  } catch (e) {
-    Message.error((e as Error).message)
-  }
-}
 
 // ---------------- ⑥ 批量上传 → 批量变更单 ----------------
 const uploadVisible = ref(false)
@@ -492,18 +509,6 @@ const onUploadSuccess = (count: number) => {
   })
 }
 
-/** 提交成功后的统一提示：带上单号与审批流口径，避免用户以为已经改完了 */
-function notifySubmitted(label: string, c: ClassifyChangeApply) {
-  Message.success({
-    content: () => h('span', {}, [
-      `已提交分级变更单 ${label}（${CLASSIFY_LEVEL_POLICY[c.maxLevelAfter].label}），审批通过后方可生效。`,
-      h('a', { style: 'margin-left: 8px', onClick: () => router.push(PERM_APPROVAL_PATH) }, '去审批台')
-    ]),
-    duration: 6000,
-    closable: true
-  })
-}
-
 // ---------------- 其他 ----------------
 const exportTable = (t: ClassifyTableView) => {
   // Demo 模式：仅 Toast 提示，不生成真实 Excel 文件
@@ -513,6 +518,91 @@ const downloadTemplate = () => {
   // Demo 模式：仅提示
   Message.info('Demo 模式：模板下载功能已预留，实际部署时生成 Excel 模板')
 }
+
+// ---------------- 批量导出：全量 / 分级分类范围 ----------------
+type BatchExportMode = 'all' | 'scoped'
+
+const batchExportVisible = ref(false)
+const batchExportMode = ref<BatchExportMode>('all')
+const openBatchExport = () => {
+  batchExportMode.value = 'all'
+  batchExportVisible.value = true
+}
+
+/** HIVE 以 SYS-001 为准，同时兼容按名称识别 HIVE 数据源 */
+const isHiveSystem = computed(() =>
+  systemId.value === 'SYS-001' || (currentSystem.value?.name || '').toUpperCase().includes('HIVE')
+)
+
+/** HIVE 分级分类范围：dws/dwd/ads 开头，或 _full/_ss/_d/_m 结尾 */
+const HIVE_PREFIXES = ['dws', 'dwd', 'ads']
+const HIVE_SUFFIXES = ['_full', '_ss', '_d', '_m']
+/** 表名中的日期格式：20260703 / 2026_07_03 / 202607 / 260703 等 */
+const TABLE_DATE_RE = /(?:19|20)\d{2}[-_]?(?:0[1-9]|1[0-2])(?:[-_]?(?:0[1-9]|[12]\d|3[01]))?|(?:^|[-_])\d{6}(?=$|[-_])/i
+
+/** 分级分类范围口径：HIVE 白名单表名，其他业务系统排除 temp 与日期表名 */
+const matchScopedExport = (t: ClassifyTableView): boolean => {
+  const name = t.table_name.toLowerCase()
+  if (isHiveSystem.value) {
+    return HIVE_PREFIXES.some(p => name.startsWith(p)) || HIVE_SUFFIXES.some(s => name.endsWith(s))
+  }
+  return !name.includes('temp') && !TABLE_DATE_RE.test(t.table_name)
+}
+
+const batchExportTables = computed(() =>
+  batchExportMode.value === 'all'
+    ? visibleTables.value
+    : visibleTables.value.filter(matchScopedExport)
+)
+const batchExportFieldTotal = computed(() => batchExportTables.value.reduce((s, t) => s + t.fields.length, 0))
+
+const confirmBatchExport = () => {
+  const tables = batchExportTables.value
+  if (!tables.length) {
+    Message.warning('当前口径下没有可导出的表')
+    return
+  }
+
+  const rows = tables.flatMap(t => t.fields.map(f => ({
+    '数据源': currentSystem.value?.name || systemId.value,
+    'Schema': t.schema,
+    '表名': t.table_name,
+    '表注释': t.table_comment,
+    '字段名': f.field_name,
+    '字段注释': f.field_comment,
+    '业务归属': f.business_belonging,
+    '分级': f.grade,
+    '敏感级别': f.sensitivity_level,
+    '一级分类': f.category_l1,
+    '二级分类': f.category_l2,
+    '三级分类': f.category_l3,
+    '四级分类': f.category_l4,
+    '负责人': t.owner,
+    '最近更新': t.updated_at
+  })))
+
+  const workbook = XLSX.utils.book_new()
+  const sheet = XLSX.utils.json_to_sheet(rows)
+  sheet['!cols'] = [
+    { wch: 16 }, { wch: 12 }, { wch: 24 }, { wch: 24 }, { wch: 20 }, { wch: 20 },
+    { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 14 },
+    { wch: 14 }, { wch: 10 }, { wch: 12 }
+  ]
+  XLSX.utils.book_append_sheet(workbook, sheet, '分级分类明细')
+
+  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  })
+  const scope = batchExportMode.value === 'all' ? '全量' : '分级分类范围'
+  const systemName = (currentSystem.value?.name || systemId.value).replace(/[\\/:*?"<>|]/g, '_')
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  saveAs(blob, `${systemName}_分级分类_${scope}_${date}.xlsx`)
+
+  batchExportVisible.value = false
+  Message.success(`已导出 ${tables.length} 张表、${rows.length} 个字段`)
+}
+
 const resetDemo = () => {
   ClassifyChangeStore.reset()
   ClassifyStore.resetDemo()
@@ -544,4 +634,11 @@ onMounted(() => {
 .tag-link { cursor: pointer; }
 .scope-empty { padding: 48px 0; }
 .scope-empty-desc { margin-bottom: 16px; font-size: 13px; color: #4e5969; }
+.batch-export-modes { display: block; margin-bottom: 16px; }
+.batch-export-modes :deep(.arco-radio) { align-items: flex-start; margin-right: 0; }
+.batch-export-mode-title { font-weight: 500; }
+.batch-export-mode-tip { margin-top: 2px; font-size: 12px; color: #86909c; line-height: 18px; }
+.batch-export-summary { margin-top: 4px; }
+.batch-export-names { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.batch-export-more { font-size: 12px; color: #86909c; }
 </style>

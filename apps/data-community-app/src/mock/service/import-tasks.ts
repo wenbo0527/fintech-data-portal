@@ -21,6 +21,7 @@ import type { DataSource } from './sync-tasks-types'
 import type {
   DelimiterPreset,
   ImportColumn,
+  ImportErrorRow,
   ImportLoadMode,
   ImportPreview,
   ImportRecord,
@@ -36,12 +37,10 @@ import type {
 /* ① 分隔符预设 / 编码                                                  */
 /* ------------------------------------------------------------------ */
 
-/** 常用分隔符预设;custom 用哨兵值 '__custom__',由用户输入任意字符覆盖 */
+/** 分隔符预设与导出保持一致：CSV / TSV / 自定义（1-3 字符分隔串） */
 export const DELIMITER_PRESETS: DelimiterPreset[] = [
-  { label: '逗号 ,', value: ',' },
-  { label: 'Tab 制表符', value: '\t' },
-  { label: '分号 ;', value: ';' },
-  { label: '竖线 |', value: '|' },
+  { label: 'CSV（逗号 ,）', value: ',' },
+  { label: 'TSV（制表符 Tab）', value: '\t' },
   { label: '自定义', value: '__custom__', custom: true }
 ]
 
@@ -56,13 +55,13 @@ export const ENCODING_OPTIONS: { label: string; value: ImportTask['encoding'] }[
   { label: 'Latin-1', value: 'latin1' }
 ]
 
-/** 分隔符字符 → 展示名 */
+/** 分隔符字符 → 展示名（保留历史任务的 ; / | 展示口径） */
 export function delimiterLabelOf(value: string): string {
-  if (value === ',') return '逗号 ,'
-  if (value === '\t') return 'Tab 制表符'
+  if (value === ',') return 'CSV（逗号 ,）'
+  if (value === '\t') return 'TSV（制表符 Tab）'
   if (value === ';') return '分号 ;'
   if (value === '|') return '竖线 |'
-  if (!value) return '逗号 ,'
+  if (!value) return 'CSV（逗号 ,）'
   return `自定义 ${value}`
 }
 
@@ -70,16 +69,97 @@ export function delimiterLabelOf(value: string): string {
 /* ② 前端解析器(纯函数)                                               */
 /* ------------------------------------------------------------------ */
 
-/** 按分隔符切分一行,支持双引号包裹字段(引号内分隔符不切分,`""` 转义) */
-export function splitLine(line: string, delimiter: string): string[] {
+/** 包围符转义方式:双写(RFC 4180)/反斜杠 */
+export type ImportEscapeStyle = 'double' | 'backslash'
+
+/**
+ * 按分隔符切分一行,支持 1-3 字符分隔串与双引号包围字段。
+ * - 引号内分隔符不切分
+ * - double: `""` 表示一个引号
+ * - backslash: `\"` 表示一个引号
+ */
+export function splitLine(line: string, delimiter: string, escapeStyle: ImportEscapeStyle = 'double'): string[] {
+  const delim = delimiter || ','
   const out: string[] = []
   let cur = ''
   let inQuotes = false
-  for (let i = 0; i < line.length; i++) {
+  let i = 0
+  while (i < line.length) {
     const ch = line[i]
     if (inQuotes) {
+      if (escapeStyle === 'backslash' && ch === '\\' && line[i + 1] === '"') {
+        cur += '"'
+        i += 2
+        continue
+      }
       if (ch === '"') {
-        if (line[i + 1] === '"') {
+        if (escapeStyle === 'double' && line[i + 1] === '"') {
+          cur += '"'
+          i += 2
+        } else {
+          inQuotes = false
+          i++
+        }
+      } else {
+        cur += ch
+        i++
+      }
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = true
+      i++
+      continue
+    }
+    if (line.startsWith(delim, i)) {
+      out.push(cur)
+      cur = ''
+      i += delim.length
+      continue
+    }
+    cur += ch
+    i++
+  }
+  out.push(cur)
+  return out.map(s => s.trim())
+}
+
+/** 按逻辑记录切分文本:包围符内的换行不拆行,并记录未闭合引号的逻辑行号 */
+export function splitLogicalRows(
+  text: string,
+  escapeStyle: ImportEscapeStyle = 'double'
+): { rows: string[]; physicalRows: number; quoteIssues: number[] } {
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  const physicalRows = normalized.split('\n').filter(l => l.trim().length > 0).length
+  const rows: string[] = []
+  const quoteIssues: number[] = []
+  let cur = ''
+  let inQuotes = false
+  let startPhysical = 1
+  let physical = 1
+
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i]
+    if (ch === '\n') {
+      if (inQuotes) {
+        cur += '\n'
+      } else {
+        if (cur.trim().length > 0) rows.push(cur)
+        cur = ''
+        startPhysical = physical + 1
+      }
+      physical++
+      continue
+    }
+    if (!cur) startPhysical = physical
+    if (inQuotes) {
+      if (escapeStyle === 'backslash' && ch === '\\' && normalized[i + 1] === '"') {
+        cur += '"'
+        i++
+        continue
+      }
+      if (ch === '"') {
+        if (escapeStyle === 'double' && normalized[i + 1] === '"') {
           cur += '"'
           i++
         } else {
@@ -88,17 +168,28 @@ export function splitLine(line: string, delimiter: string): string[] {
       } else {
         cur += ch
       }
-    } else if (ch === '"') {
-      inQuotes = true
-    } else if (ch === delimiter) {
-      out.push(cur)
-      cur = ''
-    } else {
-      cur += ch
+      continue
     }
+    if (ch === '"') {
+      inQuotes = true
+      continue
+    }
+    cur += ch
   }
-  out.push(cur)
-  return out.map(s => s.trim())
+  if (cur.trim().length > 0) rows.push(cur)
+  if (inQuotes) quoteIssues.push(startPhysical)
+  return { rows, physicalRows, quoteIssues }
+}
+
+/** 文件指纹:文件名 + 大小 + 内容摘要(FNV-1a 32,前端防重提示用) */
+export function fileFingerprintOf(fileName: string, fileSize: number, text: string): string {
+  const source = `${fileName}|${fileSize}|${text.slice(0, 200000)}`
+  let hash = 0x811c9dc5
+  for (let i = 0; i < source.length; i++) {
+    hash ^= source.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `fp_${(hash >>> 0).toString(16).padStart(8, '0')}_${source.length.toString(16)}`
 }
 
 const RE_INT = /^-?\d+$/
@@ -122,7 +213,7 @@ export function inferColumnType(values: string[]): string {
 /**
  * 解析分隔符文本 → 预览(列定义 + 样例行 + 总行数)
  * @param text 文件文本内容
- * @param delimiter 分隔符字符
+ * @param delimiter 分隔符（支持 1-3 字符分隔串）
  * @param hasHeader 首行是否为表头
  * @param maxPreview 预览行数上限
  */
@@ -130,20 +221,25 @@ export function parseDelimitedText(
   text: string,
   delimiter: string,
   hasHeader: boolean,
-  maxPreview = 20
+  maxPreview = 20,
+  escapeStyle: ImportEscapeStyle = 'double'
 ): ImportPreview {
   const delim = delimiter || ','
-  const lines = text
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .split('\n')
-    .filter(l => l.trim().length > 0)
+  const split = splitLogicalRows(text, escapeStyle)
+  const lines = split.rows
 
   if (!lines.length) {
-    return { columns: [], sampleRows: [], totalRows: 0, headerApplied: false }
+    return {
+      columns: [],
+      sampleRows: [],
+      totalRows: 0,
+      headerApplied: false,
+      physicalRows: split.physicalRows,
+      quoteIssues: split.quoteIssues
+    }
   }
 
-  const grid = lines.map(l => splitLine(l, delim))
+  const grid = lines.map(l => splitLine(l, delim, escapeStyle))
   const colCount = grid.reduce((m, r) => Math.max(m, r.length), 0)
 
   let columns: ImportColumn[]
@@ -183,7 +279,9 @@ export function parseDelimitedText(
     columns,
     sampleRows: dataRows.slice(0, maxPreview),
     totalRows: dataRows.length,
-    headerApplied: hasHeader
+    headerApplied: hasHeader,
+    physicalRows: split.physicalRows,
+    quoteIssues: split.quoteIssues
   }
 }
 
@@ -600,6 +698,24 @@ export const SEED_IMPORT_TASKS: ImportTask[] = SEED_SPECS.map(spec => {
   }
 })
 
+/** mock 错误明细:失败或被过滤时给出可演示的行号/原始内容/原因 */
+export function buildMockErrorRows(params: {
+  status: ImportRunStatus
+  rowsRejected: number
+  errorMessage?: string
+  fileName?: string
+}): ImportErrorRow[] | undefined {
+  const count = Math.min(3, Math.max(params.status === 'failed' || params.rowsRejected > 0 ? 1 : 0, Math.min(params.rowsRejected, 3)))
+  if (!count) return undefined
+  const prefix = params.errorMessage?.includes('label') ? 'Label Already Exists' : '导入数据校验失败'
+  const reasons: ImportErrorRow['reason'][] = ['列数不符', '类型不符', '其他']
+  return Array.from({ length: count }, (_, i): ImportErrorRow => ({
+    lineNo: 12 + i * 7,
+    raw: `${params.fileName ?? 'data.csv'} 第 ${12 + i * 7} 行样例数据 · ${prefix}`,
+    reason: reasons[i] ?? '其他'
+  }))
+}
+
 /** 由 spec 生成 ImportRun 列表(有批次的运行由批次响应汇总派生指标) */
 export const SEED_IMPORT_RUNS: ImportRun[] = SEED_SPECS.flatMap(spec => {
   const cfg = spec.task.streamLoad
@@ -626,6 +742,12 @@ export const SEED_IMPORT_RUNS: ImportRun[] = SEED_SPECS.flatMap(spec => {
       startedAt: r.startedAt,
       finishedAt: r.finishedAt,
       errorMessage: r.errorMessage ?? derivedError,
+      errorRows: buildMockErrorRows({
+        status: r.status,
+        rowsRejected: r.rowsRejected ?? sumFiltered,
+        errorMessage: r.errorMessage ?? derivedError,
+        fileName: spec.task.fileName
+      }),
       note: r.note,
       loadMode: (cfg ? 'stream_load' : 'direct') as ImportLoadMode,
       batches: batches.length ? batches : undefined,
@@ -670,7 +792,8 @@ export function recordFromImportTask(t: ImportTask, allRuns: ImportRun[]): Impor
     costMs: latest?.costMs ?? 0,
     startedAt: latest?.startedAt ?? t.createdAt,
     finishedAt: latest?.finishedAt ?? '',
-    errorMessage: latest?.errorMessage
+    errorMessage: latest?.errorMessage,
+    errorRows: latest?.errorRows
   }
 }
 
@@ -684,5 +807,6 @@ export const IMPORT_RUN_STATUS_META: Record<ImportRunStatus, { text: string; col
   pending: { text: '待执行', color: 'gray' },
   running: { text: '执行中', color: 'arcoblue' },
   success: { text: '成功', color: 'green' },
-  failed: { text: '失败', color: 'red' }
+  failed: { text: '失败', color: 'red' },
+  interrupted: { text: '中断', color: 'orange' }
 }

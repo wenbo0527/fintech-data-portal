@@ -1,6 +1,6 @@
 <template>
   <PageContainer size="wide" class="uq-task-page">
-    <PageHeader title="数据任务服务" sub-title="同步 + 调度任务统一入口、同一份实例列表;调度任务脚本复用统一查询平台">
+    <PageHeader title="数据任务服务" sub-title="同步 + 调度 + 导入任务统一入口、同一份实例列表;调度任务脚本复用统一查询平台">
       <template #extra>
         <a-space size="mini">
           <a-button type="primary" @click="openTypeChoose">
@@ -30,7 +30,7 @@
       </a-col>
     </a-row>
 
-    <!-- 任务列表(F23 / F36 · 单表合并 同步 + 调度,R02/R26) -->
+    <!-- 任务列表(F23 / F36 · 单表合并 同步 + 调度 + 导入,R02/R26) -->
     <a-card class="uq-task-list" title="任务列表" style="margin-top: 16px">
       <template #extra>
         <a-space size="mini">
@@ -40,10 +40,46 @@
             <a-radio value="sync">同步</a-radio>
             <a-radio value="import">导入</a-radio>
           </a-radio-group>
+          <a-select
+            v-model="instanceStore.taskFilter.status"
+            size="small"
+            placeholder="状态"
+            allow-clear
+            style="width: 110px"
+          >
+            <a-option value="all">全部状态</a-option>
+            <a-option value="draft">草稿</a-option>
+            <a-option value="pending">待执行</a-option>
+            <a-option value="running">执行中</a-option>
+            <a-option value="success">成功</a-option>
+            <a-option value="failed">失败</a-option>
+            <a-option value="interrupted">中断</a-option>
+            <a-option value="disabled">已停用</a-option>
+          </a-select>
+          <a-select
+            v-model="instanceStore.taskFilter.datasource"
+            size="small"
+            placeholder="目标端"
+            style="width: 100px"
+          >
+            <a-option value="all">全部目标端</a-option>
+            <a-option value="hive">Hive</a-option>
+            <a-option value="doris">Doris</a-option>
+          </a-select>
+          <a-select
+            v-model="instanceStore.taskFilter.creator"
+            size="small"
+            placeholder="创建人"
+            allow-clear
+            style="width: 110px"
+          >
+            <a-option value="">全部创建人</a-option>
+            <a-option v-for="c in taskCreators" :key="c" :value="c">{{ c }}</a-option>
+          </a-select>
           <a-input-search
             v-model="instanceStore.taskFilter.keyword"
             size="small"
-            placeholder="搜索任务 / 脚本 / 表名"
+            placeholder="搜索任务 / 脚本 / 表名 / 文件"
             allow-clear
             style="width: 220px"
           />
@@ -90,7 +126,11 @@
           </span>
           <span v-else-if="record.taskType === 'import'">
             <a-tag size="small" color="orange">{{ record.importDelimiter }}</a-tag>
-            <span class="uq-task-name__sub" style="margin-left: 4px">{{ record.importFileName }}</span>
+            <a-tag v-if="record.overwrite" size="small" color="red" style="margin-left: 4px">覆盖</a-tag>
+            <div class="uq-task-name__sub" style="margin-top: 4px">
+              {{ record.importFileName || '—' }}
+              · {{ (record.importRowsWritten ?? 0).toLocaleString() }}/{{ (record.importRowsRead ?? 0).toLocaleString() }} 行
+            </div>
           </span>
           <span v-else class="text-gray">{{ record.schedule || '—' }}</span>
         </template>
@@ -144,6 +184,7 @@
             >重跑</a-link>
             <a-link v-if="record.taskType === 'sync' && record.status === 'failed'" status="danger" @click="retrySync(record)">重跑</a-link>
             <a-link v-if="record.taskType === 'import' && record.status === 'failed'" status="danger" @click="retryImport(record)">重跑</a-link>
+            <a-link v-if="record.taskType === 'import'" @click="copyImport(record)">复制新建</a-link>
           </a-space>
         </template>
       </a-table>
@@ -379,6 +420,27 @@
           </a-table>
         </div>
 
+        <!-- 错误明细:失败或被过滤行>0 时强制可见 -->
+        <div v-if="importDetailRecord.errorRows?.length || importDetailRecord.rowsRejected > 0" style="margin-top: 16px">
+          <div class="block-title">
+            错误明细
+            <a-tag size="small" color="orange" style="margin-left: 8px">
+              过滤 {{ importDetailRecord.rowsRejected.toLocaleString() }} 行
+            </a-tag>
+            <a-button size="mini" type="text" style="margin-left: 8px" @click="downloadImportErrors">下载明细</a-button>
+          </div>
+          <a-table
+            :columns="importErrorColumns"
+            :data="importDetailRecord.errorRows ?? []"
+            :pagination="false"
+            row-key="lineNo"
+            size="small"
+          />
+          <div class="text-gray" style="font-size: 12px; margin-top: 6px">
+            在线展示前 1000 行;超出部分请下载完整明细。
+          </div>
+        </div>
+
         <!-- StreamLoad 回放:最近一次 run 的请求快照 + 每批 FE 响应 -->
         <div v-if="importSlReplay" style="margin-top: 16px">
           <div class="block-title">最近一次 StreamLoad 请求与 FE 响应</div>
@@ -426,8 +488,13 @@ const importStore = useImportTaskStore()
 const instanceStore = useTaskInstanceStore()
 const trend = TASK_TREND_7D
 
-/* ─── 一期合并:任务类型筛选(R02 同步/调度) ─── */
-type TaskTypeFilter = 'all' | 'schedule' | 'sync'
+/** 创建人筛选项:从当前统一任务列表派生 */
+const taskCreators = computed(() =>
+  Array.from(new Set(instanceStore.tasks.map(t => t.creator).filter(Boolean))).sort()
+)
+
+/* ─── 一期合并:任务类型筛选(R02 同步/调度/导入) ─── */
+type TaskTypeFilter = 'all' | 'schedule' | 'sync' | 'import'
 // 已迁至 instanceStore.taskFilter.type,这里保留一个本地只读镜像用于旧代码片段
 
 /** 单表方案:合并列定义 */
@@ -438,8 +505,9 @@ const mergedColumns = [
   { title: '目标 / 下次', dataIndex: 'secondary', slotName: 'secondary', width: 200 },
   { title: '状态', dataIndex: 'status', slotName: 'status', width: 100 },
   { title: '发起人', dataIndex: 'creator', width: 100 },
+  { title: '创建时间', dataIndex: 'createdAt', width: 170 },
   { title: '最近执行', dataIndex: 'lastRunAt', width: 170 },
-  { title: '操作', dataIndex: 'operations', slotName: 'operations', width: 200, fixed: 'right' }
+  { title: '操作', dataIndex: 'operations', slotName: 'operations', width: 260, fixed: 'right' }
 ]
 
 /** 任务类型标签文案 + 颜色(同步 / 调度 / 导入) */
@@ -509,12 +577,23 @@ function retryImport(row: TaskSummary) {
   if (r) Message.success(`任务「${r.id}」已重新加入执行队列`)
 }
 
+/** 导入任务复制新建:带配置进入创建页,文件需重新上传 */
+function copyImport(row: TaskSummary) {
+  if (row.taskType !== 'import') return
+  const task = importStore.getTaskById(row.taskId)
+  if (!task) {
+    Message.warning('未找到该导入任务')
+    return
+  }
+  router.push({ name: 'service-import-create', query: { copyFrom: task.id } })
+}
+
 /** 导入 run 状态 → 文案 / 颜色 */
 function runStatusText(s: ImportRunStatus): string {
-  return { pending: '待执行', running: '执行中', success: '成功', failed: '失败' }[s] || s
+  return { pending: '待执行', running: '执行中', success: '成功', failed: '失败', interrupted: '中断' }[s] || s
 }
 function runStatusColor(s: ImportRunStatus): string {
-  return { pending: 'gray', running: 'arcoblue', success: 'green', failed: 'red' }[s] || 'gray'
+  return { pending: 'gray', running: 'arcoblue', success: 'green', failed: 'red', interrupted: 'orange' }[s] || 'gray'
 }
 
 /** 文件大小格式化(复用 mock 解析工具) */
@@ -539,6 +618,31 @@ const importRunColumns = [
   { title: '耗时', dataIndex: 'cost', slotName: 'cost', width: 90 },
   { title: '开始时间', dataIndex: 'startedAt', slotName: 'startedAt' }
 ]
+
+/** 导入错误明细列 */
+const importErrorColumns = [
+  { title: '行号', dataIndex: 'lineNo', width: 80 },
+  { title: '原始内容', dataIndex: 'raw' },
+  { title: '错误原因', dataIndex: 'reason', width: 120 }
+]
+
+/** demo:下载错误明细(浏览器本地生成 CSV) */
+function downloadImportErrors() {
+  const rows = importDetailRecord.value?.errorRows ?? []
+  if (!rows.length) {
+    Message.info('当前无错误明细')
+    return
+  }
+  const head = '行号,原始内容,错误原因\n'
+  const body = rows.map(r => `${r.lineNo},"${r.raw.replace(/"/g, '""')}",${r.reason}`).join('\n')
+  const blob = new Blob([`\ufeff${head}${body}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${importDetailRecord.value?.id ?? 'import'}_errors.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
 
 /* ─── 同步任务详情 drawer(同步无独立实例,记录本身就是执行) ─── */
 const syncDetailVisible = ref(false)

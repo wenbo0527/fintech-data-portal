@@ -12,6 +12,7 @@ import { computed, ref } from 'vue'
 import {
   SEED_IMPORT_RUNS,
   SEED_IMPORT_TASKS,
+  buildMockErrorRows,
   deriveTaskStatus,
   recordFromImportTask,
   targetDatabasesOf,
@@ -165,6 +166,16 @@ export const useImportTaskStore = defineStore('importTask', () => {
     return tasks.value.find(t => t.id === id) ?? null
   }
 
+  /** 按文件指纹查历史成功导入,用于创建页重复提示 */
+  function findDuplicateByFingerprint(fingerprint: string, excludeTaskId?: string): ImportRecord | null {
+    if (!fingerprint) return null
+    return (
+      records.value.find(
+        r => r.fileFingerprint === fingerprint && r.id !== excludeTaskId && r.runStatus === 'success'
+      ) ?? null
+    )
+  }
+
   /** 某任务的全部运行(倒序) */
   function getRunsByTaskId(taskId: string): ImportRun[] {
     return runsForTask(taskId)
@@ -219,6 +230,8 @@ export const useImportTaskStore = defineStore('importTask', () => {
       delimiterLabel: input.delimiterLabel,
       encoding: input.encoding,
       hasHeader: input.hasHeader,
+      escapeStyle: input.escapeStyle ?? 'double',
+      fileFingerprint: input.fileFingerprint,
       columns: input.columns.map(c => ({ ...c })),
       writeMode: input.writeMode,
       skipErrorRows: input.skipErrorRows,
@@ -291,12 +304,24 @@ export const useImportTaskStore = defineStore('importTask', () => {
         cur.errorMessage = task.tableMode === 'new'
           ? `建表失败:目标 ${datasourceLabel(task.targetDatasource)} 表 ${task.targetDatabase}.${task.targetTable} 无建表权限,任务终止。`
           : '字段类型不匹配:存在无法转换的列,已阻断写入。请核对分隔符/编码与字段类型后重跑。'
+        cur.errorRows = buildMockErrorRows({
+          status: cur.status,
+          rowsRejected: cur.rowsRejected,
+          errorMessage: cur.errorMessage,
+          fileName: task.fileName
+        })
         task.status = 'failed'
       } else {
         cur.status = 'success'
         const rejected = task.skipErrorRows ? Math.floor(rowsRead * 0.0006) : 0
         cur.rowsRejected = rejected
         cur.rowsWritten = rowsRead - rejected
+        cur.errorRows = buildMockErrorRows({
+          status: cur.status,
+          rowsRejected: rejected,
+          errorMessage: cur.errorMessage,
+          fileName: task.fileName
+        })
         task.status = 'success'
       }
     }, totalCost)
@@ -369,6 +394,12 @@ export const useImportTaskStore = defineStore('importTask', () => {
         const mapped = mapResponseStatusToRun(response, cfg)
         cur.status = mapped.status
         cur.errorMessage = mapped.errorMessage
+        cur.errorRows = buildMockErrorRows({
+          status: cur.status,
+          rowsRejected: cur.rowsRejected,
+          errorMessage: cur.errorMessage,
+          fileName: task.fileName
+        })
         if (mapped.status === 'failed' || i === planRows.length - 1) {
           cur.finishedAt = nowStamp()
           // 任务级状态只有 success / failed(不承接 run 的 running / pending)
@@ -396,7 +427,7 @@ export const useImportTaskStore = defineStore('importTask', () => {
       const run = runs.value.find(r => r.id === id)
       if (run) task = getTaskById(run.taskId)
     }
-    if (!task || task.status !== 'failed') return null
+    if (!task || (task.status !== 'failed' && task.status !== 'disabled')) return null
     const newRun = submitRun(task.id, { note: '重跑' })
     return recordFromImportTask(task, [newRun, ...runs.value])
   }
@@ -440,6 +471,7 @@ export const useImportTaskStore = defineStore('importTask', () => {
     // methods
     getById,
     getTaskById,
+    findDuplicateByFingerprint,
     getRunsByTaskId,
     datasourceLabel,
     canStreamLoadTo,

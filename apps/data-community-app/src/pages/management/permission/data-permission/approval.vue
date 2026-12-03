@@ -267,7 +267,7 @@
               <a-space wrap>
                 <a-input-search
                   v-model="classifyKeyword"
-                  placeholder="搜索单号 / 表名 / 申请人"
+                  placeholder="搜索工单ID / 申请人 / 组织 / 表名"
                   allow-clear
                   style="width: 240px"
                 />
@@ -284,7 +284,7 @@
                   批量通过（{{ classifySelected.length }}）
                 </a-button>
                 <span class="toolbar-hint">
-                  通过 = 把 diff 写入分级目录并刷新覆盖率；驳回/撤回一律不落地，仅留痕
+                  整页变更单按整单通过/驳回，不支持部分字段处理；通过 = 把 diff 写入分级目录并刷新覆盖率
                 </span>
               </a-space>
             </div>
@@ -296,7 +296,7 @@
               :row-selection="classifyRowSelection"
               :expandable="{ width: 44 }"
               :pagination="{ pageSize: 8, showTotal: true, sizeCanChange: false }"
-              :scroll="{ x: 1320 }"
+              :scroll="{ x: 1040 }"
               size="medium"
               @selection-change="handleClassifySelectionChange"
             >
@@ -316,7 +316,7 @@
                     </div>
                   </div>
                   <div class="expand-block">
-                    <div class="expand-title">字段级 diff（{{ record.diffs.length }} 个字段）</div>
+                    <div class="expand-title">字段级 diff（{{ classifyKindFullLabel(record) }} · {{ record.diffs.length }} 个字段）</div>
                     <div v-for="d in record.diffs" :key="d.field_name" class="diff-item">
                       <div class="diff-head">
                         <span class="field-name">{{ d.field_name }}</span>
@@ -333,33 +333,24 @@
                 </div>
               </template>
 
-              <template #cTable="{ record }">
-                <div class="cell-cn">{{ record.tableCnName }}</div>
-                <div class="cell-en">{{ record.schema }}.{{ record.tableName }}</div>
-              </template>
-              <template #cFields="{ record }">
-                <a-tooltip :content="classifyFieldsTip(record)">
-                  <a-tag size="small" :color="record.kind === 'batch' ? 'arcoblue' : 'gray'">
-                    {{ record.kind === 'batch' ? '批量' : '单字段' }} {{ record.diffs.length }} 个
-                  </a-tag>
-                </a-tooltip>
-              </template>
-              <template #cLevel="{ record }">
-                <a-tag size="small" :color="classifyLevelColor(record.maxLevelAfter)">
-                  {{ classifyLevelLabel(record.maxLevelAfter) }}
-                </a-tag>
-              </template>
-              <template #cFlow="{ record }">
-                <a-tooltip :content="record.policyNote">
-                  <a-tag size="small" :color="flowTagColor(record.flow)">{{ classifyFlowLabel(record) }}</a-tag>
-                </a-tooltip>
+              <template #cId="{ record }">
+                <div class="cell-cn">{{ record.id }}</div>
+                <div class="cell-en">{{ record.tableCnName }}（{{ record.schema }}.{{ record.tableName }}）</div>
+                <a-tag size="small" :color="statusColor(record.status)">{{ classifyStageLabel(record) }}</a-tag>
               </template>
               <template #cApplicant="{ record }">
                 <div class="cell-cn">{{ record.applicant }}</div>
-                <div class="cell-en">{{ record.applicantDept }}</div>
               </template>
-              <template #cStatus="{ record }">
-                <a-tag size="small" :color="statusColor(record.status)">{{ classifyStageLabel(record) }}</a-tag>
+              <template #cDept="{ record }">
+                <div class="cell-cn">{{ record.applicantDept }}</div>
+              </template>
+              <template #cKind="{ record }">
+                <a-tooltip :content="classifyFieldsTip(record)">
+                  <a-tag size="small" :color="classifyKindColor(record)">
+                    {{ classifyKindFullLabel(record) }}
+                  </a-tag>
+                </a-tooltip>
+                <div class="cell-sub">{{ classifyLevelLabel(record.maxLevelAfter) }} · {{ classifyFlowLabel(record) }} · {{ record.diffs.length }} 字段</div>
               </template>
               <template #cActions="{ record }">
                 <a-space :size="2">
@@ -456,13 +447,16 @@
               {{ classifyLevelLabel(classifyTarget.maxLevelAfter) }}
             </a-tag>
             <a-tag size="small" :color="flowTagColor(classifyTarget.flow)">{{ classifyFlowLabel(classifyTarget) }}</a-tag>
-            <a-tag size="small" color="gray">{{ classifyTarget.kind === 'batch' ? '批量上传' : '单字段编辑' }}</a-tag>
+            <a-tag size="small" color="gray">{{ classifyKindFullLabel(classifyTarget) }}</a-tag>
           </a-space>
         </a-descriptions-item>
         <a-descriptions-item label="申请人">
           {{ classifyTarget.applicant }}（{{ classifyTarget.applicantDept }}）
         </a-descriptions-item>
         <a-descriptions-item label="变更范围">
+          <div v-if="classifyTarget.kind === 'page'" class="op-atomic-tip">
+            整页提交：{{ classifyTarget.diffs.length }} 个字段一起审批，通过或驳回均整单生效，不支持部分字段处理。
+          </div>
           <div v-for="d in classifyTarget.diffs" :key="d.field_name" class="op-diff-row">
             <span class="field-name">{{ d.field_name }}</span>
             <span v-for="line in diffLines(d)" :key="line.dim" class="op-diff-line">
@@ -612,8 +606,16 @@ function diffFieldNames(row: ClassifyChangeApply): string {
   return row.diffs.map(d => d.field_name).join('、')
 }
 
+/** 来源口径：整页编辑（详情页一次提交多字段）/ 批量上传 / 历史单字段编辑 */
+function classifyKindFullLabel(row: ClassifyChangeApply): string {
+  return row.kind === 'batch' ? '批量上传' : row.kind === 'page' ? '整页编辑' : '单字段编辑'
+}
+function classifyKindColor(row: ClassifyChangeApply): string {
+  return row.kind === 'batch' ? 'arcoblue' : row.kind === 'page' ? 'purple' : 'gray'
+}
+
 function classifyFieldsTip(row: ClassifyChangeApply): string {
-  return `变更字段：${diffFieldNames(row)}（共 ${row.diffs.length} 个）`
+  return `${classifyKindFullLabel(row)} · 变更字段：${diffFieldNames(row)}（共 ${row.diffs.length} 个）`
 }
 
 function classifyDoneText(row: ClassifyChangeApply): string {
@@ -727,16 +729,13 @@ const dbaColumns = [
   { title: '操作', slotName: 'actions', width: 168, fixed: 'right' as const }
 ]
 
-/** 分级变更队列：目标表/变更字段/变更后最高级别/审批流/当前环节，审批人需要的判断信息一屏内 */
+/** 分级变更队列：工单ID / 申请人 / 组织 / 申请类型 / 申请时间 / 操作 */
 const classifyColumns = [
-  { title: '单号', dataIndex: 'id', width: 92 },
-  { title: '目标表', slotName: 'cTable', width: 210 },
-  { title: '变更字段', slotName: 'cFields', width: 120 },
-  { title: '变更后级别', slotName: 'cLevel', width: 118 },
-  { title: '审批流', slotName: 'cFlow', width: 150 },
-  { title: '申请人', slotName: 'cApplicant', width: 130 },
-  { title: '当前环节', dataIndex: 'status', slotName: 'cStatus', width: 106 },
-  { title: '提交时间', dataIndex: 'createdAt', width: 156 },
+  { title: '工单ID', slotName: 'cId', width: 240 },
+  { title: '申请人', slotName: 'cApplicant', width: 110 },
+  { title: '组织', slotName: 'cDept', width: 140 },
+  { title: '申请类型', slotName: 'cKind', width: 190 },
+  { title: '申请时间', dataIndex: 'createdAt', width: 156 },
   { title: '操作', slotName: 'cActions', width: 150, fixed: 'right' as const }
 ]
 
@@ -863,7 +862,15 @@ function handleClassifyBatchApprove() {
       const res = ClassifyChangeStore.batchApprove(ids, classifyAdminActor.value)
       batchLoading.value = false
       classifySelected.value = []
-      const text = `批量审批完成：成功 ${res.ok} 条${res.failed ? `、失败 ${res.failed} 条（状态已变化，请刷新队列后重试）` : ''}`
+      // R23：批量反馈也要带来源名称与字段数，不能只报条数
+      const picked = filteredClassify.value.filter(c => ids.includes(c.id))
+      const byKind = new Map<string, number>()
+      picked.forEach(c => {
+        const kind = classifyKindFullLabel(c)
+        byKind.set(kind, (byKind.get(kind) || 0) + c.diffs.length)
+      })
+      const detail = Array.from(byKind, ([kind, count]) => `${kind} ${count} 个字段`).join('、')
+      const text = `批量审批完成：成功 ${res.ok} 条${detail ? `（${detail}）` : ''}${res.failed ? `、失败 ${res.failed} 条（状态已变化，请刷新队列后重试）` : ''}`
       res.failed ? Message.warning(text) : Message.success(text)
     }
   })
@@ -889,7 +896,7 @@ const opTitle = computed(() => {
   const act = opMode.value === 'approve' ? '通过' : '驳回'
   if (opKind.value === 'classify') {
     const who = opStage.value === 'dba' ? '管理员复核' : '治理员审批'
-    return `分级变更 · ${who} · ${opTarget.value?.id || ''}`
+    return `分级变更 · ${who} · ${act} · ${opTarget.value?.id || ''}`
   }
   const who = opStage.value === 'dba' ? 'DBA 二次确认' : '管理员审批'
   return `${who} · ${act} · ${opTarget.value?.id || ''}`
@@ -974,24 +981,26 @@ async function doOperation() {
   try {
     if (opKind.value === 'classify') {
       // 一律交给 store：状态不合法（已办结/已落地）会抛错，下面的 catch 统一提示
+      const ct = target as ClassifyChangeApply
+      const kindText = classifyKindFullLabel(ct)
       if (opStage.value === 'dba') {
         if (opMode.value === 'approve') {
-          const r = ClassifyChangeStore.dbaConfirm(target.id, comment || '已核对高敏感级别管控，同意上线', classifyDbaActor.value)
-          Message.success(`分级变更 ${r.id} 已通过二级复核并写入分级目录（${r.diffs.length} 个字段已生效）`)
+          const r = ClassifyChangeStore.dbaConfirm(ct.id, comment || '已核对高敏感级别管控，同意上线', classifyDbaActor.value)
+          Message.success(`${kindText} ${r.id} 已通过二级复核并写入分级目录（${r.diffs.length} 个字段整单生效）`)
         } else {
-          ClassifyChangeStore.dbaReject(target.id, comment, classifyDbaActor.value)
-          Message.warning(`已否决分级变更 ${target.id}，驳回理由已同步给 ${target.applicant}`)
+          ClassifyChangeStore.dbaReject(ct.id, comment, classifyDbaActor.value)
+          Message.warning(`已否决${kindText} ${ct.id}，${ct.diffs.length} 个字段均未生效，理由已同步给 ${ct.applicant}`)
         }
       } else if (opMode.value === 'approve') {
-        const r = ClassifyChangeStore.approve(target.id, comment || '同意', classifyAdminActor.value)
+        const r = ClassifyChangeStore.approve(ct.id, comment || '同意', classifyAdminActor.value)
         if (r.status === 'dba_confirming') {
-          Message.info(`${r.maxLevelAfter} 属高敏感定级，已通过治理员审批并转入「${PERM_STATUS_LABEL[r.status]}」环节，复核通过后才生效（单号 ${r.id}）`)
+          Message.info(`${r.maxLevelAfter} 属高敏感定级，${kindText} ${r.id}（${r.diffs.length} 个字段）已通过治理员审批并转入「${PERM_STATUS_LABEL[r.status]}」环节，复核通过后才生效`)
         } else {
-          Message.success(`分级变更 ${r.id} 已通过并生效：「${r.tableCnName}」${r.diffs.length} 个字段的分级已上线`)
+          Message.success(`${kindText} ${r.id} 已通过并生效：「${r.tableCnName}」${r.diffs.length} 个字段的分级已上线`)
         }
       } else {
-        ClassifyChangeStore.reject(target.id, comment, classifyAdminActor.value)
-        Message.warning(`已驳回分级变更 ${target.id}，分级数据未发生变动`)
+        ClassifyChangeStore.reject(ct.id, comment, classifyAdminActor.value)
+        Message.warning(`已驳回${kindText} ${ct.id}，${ct.diffs.length} 个字段均未生效`)
       }
       opVisible.value = false
       opTarget.value = null
@@ -1184,6 +1193,14 @@ function goClassifyTables() {
 .diff-new {
   color: var(--dca-text-primary, #1d2129);
   font-weight: 500;
+}
+.op-atomic-tip {
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--color-fill-1, #f7f8fa);
+  font-size: 12px;
+  color: var(--dca-text-secondary, #4e5969);
 }
 .op-diff-row {
   display: flex;

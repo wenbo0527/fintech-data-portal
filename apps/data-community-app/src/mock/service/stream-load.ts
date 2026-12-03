@@ -41,7 +41,8 @@ export const STREAM_LOAD_BATCH_ROWS = 200_000
 export const STREAM_LOAD_DEFAULT_TIMEOUT_SEC = 600
 
 /** max_filter_ratio 默认值 */
-export const STREAM_LOAD_DEFAULT_FILTER_RATIO = 0.01
+/** PRD R41:默认零容忍,用户需显式放宽才允许过滤错误行 */
+export const STREAM_LOAD_DEFAULT_FILTER_RATIO = 0
 
 /** timeout 下限(秒),低于该值直接判为配置不合理 */
 export const STREAM_LOAD_MIN_TIMEOUT_SEC = 60

@@ -55,6 +55,18 @@ import {
   type InheritedMappingRow,
 } from '../api/interfaceFieldMapping'
 import { hashInt } from '../mock/stableHash'
+import {
+  DATE_CLEAN_PRESETS,
+  DATE_CLEAN_TARGET_OPTIONS,
+  applyDateCleanExpression,
+  buildHiveCreateTimeExpression,
+  findDateCleanPreset,
+  normalizeDateCleanRule,
+  resolveHiveCreateTimeExpression,
+  validateDateCleanRule,
+  type DateCleanRule,
+  type DateCleanTargetFormat,
+} from '../utils/dateCleanExpression'
 
 /**
  * 外数回溯落库流程共享状态与业务逻辑
@@ -861,6 +873,83 @@ export function useBacktrackPersist() {
     mobile: 'phone_md5',
   })
 
+  /* ---------- create_time 清洗表达式（Hive SQL） ---------- */
+  /** 当前 create_time 绑定的出参字段 */
+  const currentCreateTimeField = () => requiredSourceSelection.create_time || 'create_time'
+
+  /** 当前 create_time 清洗规则，默认原样保留（表达式已带入实际字段名） */
+  const createTimeCleanRule = reactive<DateCleanRule>({
+    presetId: 'raw',
+    pattern: '',
+    targetFormat: 'yyyyMMdd',
+    hiveExpression: currentCreateTimeField(),
+  })
+
+  /** 当前选中的预置方案（自定义 SQL 也对应一条预置，便于统一展示说明） */
+  const currentDateCleanPreset = computed(() => findDateCleanPreset(createTimeCleanRule.presetId))
+
+  /** 清洗规则校验结果：Hive SQL 表达式不合法时拦截进入下一步 */
+  const createTimeCleanValidation = computed(() => validateDateCleanRule(createTimeCleanRule))
+
+  /** 切换预置方案：同步预览正则、目标格式与可直接用于 SELECT 的 Hive SQL 表达式 */
+  const applyCreateTimeCleanPreset = (presetId: string) => {
+    const preset = findDateCleanPreset(presetId)
+    createTimeCleanRule.presetId = preset.id
+    createTimeCleanRule.pattern = preset.pattern
+    createTimeCleanRule.targetFormat = preset.targetFormat
+    createTimeCleanRule.hiveExpression = buildHiveCreateTimeExpression(
+      preset.id, preset.targetFormat, currentCreateTimeField()
+    )
+  }
+
+  /** 目标格式变更后重新生成 Hive SQL（自定义 SQL 保持原样） */
+  const onDateCleanTargetFormatChange = (value: string) => {
+    createTimeCleanRule.targetFormat = value as DateCleanTargetFormat
+    if (createTimeCleanRule.presetId !== 'custom') {
+      createTimeCleanRule.hiveExpression = buildHiveCreateTimeExpression(
+        createTimeCleanRule.presetId, createTimeCleanRule.targetFormat, currentCreateTimeField()
+      )
+    }
+  }
+
+  /** 手工改写 Hive SQL 后切到自定义方案，避免仍显示为某个预置 */
+  const onCustomDateCleanExpression = (value: string) => {
+    createTimeCleanRule.presetId = 'custom'
+    createTimeCleanRule.hiveExpression = value
+    // 自定义 Hive SQL 无法在浏览器执行，清空预览正则后预览区显示原值
+    createTimeCleanRule.pattern = ''
+  }
+
+  /** 当前 create_time 绑定的出参字段 */
+  const createTimeSourceField = computed(() => currentCreateTimeField())
+
+  /** 换等同出参字段时，预置 SQL 同步替换字段名；自定义 SQL 由用户自行维护 */
+  watch(createTimeSourceField, (field) => {
+    if (createTimeCleanRule.presetId !== 'custom') {
+      createTimeCleanRule.hiveExpression = buildHiveCreateTimeExpression(
+        createTimeCleanRule.presetId, createTimeCleanRule.targetFormat, field
+      )
+    }
+  })
+
+  /** 已带入实际字段名的 Hive SQL，可直接放在 SELECT 后 */
+  const resolvedCreateTimeSql = computed(() =>
+    resolveHiveCreateTimeExpression(createTimeCleanRule, createTimeSourceField.value)
+  )
+
+  /** 前端等价预览（自定义 SQL 不模拟，实际口径以 Hive SQL 为准） */
+  const cleanCreateTime = (raw: unknown) => applyDateCleanExpression(raw, createTimeCleanRule)
+
+  /** 前 5 行原值 → 清洗结果预览，便于落库前确认表达式口径 */
+  const createTimeCleanPreview = computed(() => {
+    const field = createTimeSourceField.value
+    if (!field || !previewRows.value.length) return []
+    return previewRows.value.map((row, idx) => {
+      const raw = row[field] ?? ''
+      return { rowNo: idx + 1, raw, cleaned: cleanCreateTime(raw) }
+    })
+  })
+
   /**
    * 密文类必填字段的实际加密方式（标准字段 → 算法标识）
    * 空串 = 尚未确认，此时该行判定不通过并拦截「下一步」
@@ -948,19 +1037,21 @@ export function useBacktrackPersist() {
       const sel = requiredSourceSelection[r.std]
       const algo = r.cipher ? (requiredCipherAlgo[r.std] || '') : ''
       const opt = algo ? getEncryptionAlgorithm(algo as EncryptionAlgorithm) : null
-      // 等同字段判定与加密方式判定分开返回，页面才能区分「选错字段」和「漏选加密方式」两类问题
+      // 等同字段判定、加密方式判定、create_time 清洗判定分开返回，页面才能区分三类问题
       const fieldOk = !!sel && catalogSourceFields.value.includes(sel) && r.matcher(sel)
       const algoOk = !r.cipher || !!algo
+      const cleanOk = r.std !== 'create_time' || createTimeCleanValidation.value.valid
       return {
         ...r,
         sel,
         fieldOk,
         algo,
         algoOk,
+        cleanOk,
         algoLabel: opt ? opt.label : '',
         algoRecommended: opt?.recommended ?? true,
         digestLength: opt?.digestLength ?? 0,
-        ok: fieldOk && algoOk,
+        ok: fieldOk && algoOk && cleanOk,
       }
     })
   )
@@ -1162,10 +1253,11 @@ export function useBacktrackPersist() {
   const buildMappingVersion = () => {
     const now = new Date()
     const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
-    // 尾段按（产品名 + 接口号 + 密文加密口径 + 日期）稳定散列派生，不再用 Math.random：
-    // 同一批次重进不会变号，不同产品或改了加密方式不会拿到同一个号
+    // 尾段按（产品名 + 接口号 + 密文加密口径 + create_time 清洗口径 + 日期）稳定散列派生，不再用 Math.random：
+    // 同一批次重进不会变号，不同产品、加密方式或清洗口径都不会拿到同一个号
     const cipherSeed = requiredCipherSummary.value.map((c) => `${c.std}=${c.algorithm}`).join(',')
-    const seed = `${mappingProduct.value}|${currentProduct.value?.productCode || currentProduct.value?.interfaceId || ''}|${cipherSeed}|${sampleTag.value}|${stamp}`
+    const cleanSeed = `${createTimeCleanRule.presetId}:${createTimeCleanRule.hiveExpression}:${createTimeCleanRule.targetFormat}`
+    const seed = `${mappingProduct.value}|${currentProduct.value?.productCode || currentProduct.value?.interfaceId || ''}|${cipherSeed}|${cleanSeed}|${sampleTag.value}|${stamp}`
     mappingVersion.value = `v${stamp}-${hashInt(seed, 100, 999)}`
   }
 
@@ -1421,8 +1513,11 @@ export function useBacktrackPersist() {
       stdCols.forEach((col, idx) => {
         row[col] = `VAL_${i + 1}_${idx + 1}`
       })
-      row.cert_no = previewRows.value[i % Math.max(previewRows.value.length, 1)]?.id_md5 ?? '—'
-      row.create_time = reviewDate.value || '—'
+      const sourceRow = previewRows.value[i % Math.max(previewRows.value.length, 1)]
+      row.cert_no = sourceRow?.id_md5 ?? '—'
+      // create_time 按清洗表达式转换后再预览，等价于落库时写入标准列的值
+      const rawCreateTime = sourceRow?.[createTimeSourceField.value]
+      row.create_time = cleanCreateTime(rawCreateTime) || reviewDate.value || '—'
       return row
     })
   })
@@ -1721,6 +1816,7 @@ ${stackArgs}
       reviewDate: reviewDate.value,
       consistencyTargetTable: consistencyTargetTable.value,
       consistencyWhereCondition: consistencyWhereCondition.value,
+      createTimeClean: { ...createTimeCleanRule },
       outboundTaskIds: [...matchedTaskIds.value],
       resumeStep,
     }
@@ -1838,6 +1934,10 @@ ${stackArgs}
       consistencyWhereCondition.value = ctx.consistencyWhereCondition
       consistencyWhereDirty.value = true
     }
+    // 续做时回填 create_time 清洗口径，避免回到页面后按默认规则重新落库
+    if (ctx.createTimeClean) {
+      Object.assign(createTimeCleanRule, normalizeDateCleanRule(ctx.createTimeClean, currentCreateTimeField()))
+    }
     // 6. 批次：已落临时库则恢复批次信息
     if (ctx.backid) {
       persistBatches.value = [
@@ -1899,6 +1999,8 @@ ${stackArgs}
         inheritedFieldCount: inheritedCount.value,
         // 密文类必选字段的实际加密口径随批次留档，事后排查关联不上时有据可查
         requiredCiphers: requiredCipherSummary.value,
+        // create_time 清洗口径随批次留档，事后可按同一规则复算
+        createTimeClean: { ...createTimeCleanRule },
         sampleTag: sampleTag.value || undefined,
       },
       storageInfo: {
@@ -2055,6 +2157,10 @@ ${stackArgs}
     REQUIRED_FIELD_MATCH, activeRequiredFieldMatch, requiredSourceSelection, catalogSourceFields, sourceFieldComment,
     requiredMappingStatus, requiredAllPassed, requiredPassedCount,
     requiredCipherAlgo, cipherAlgorithmOptions, setRequiredCipher, requiredCipherSummary,
+    createTimeCleanRule, currentDateCleanPreset, createTimeCleanValidation, createTimeCleanPreview,
+    createTimeSourceField, resolvedCreateTimeSql, cleanCreateTime,
+    applyCreateTimeCleanPreset, onDateCleanTargetFormatChange, onCustomDateCleanExpression,
+    DATE_CLEAN_PRESETS, DATE_CLEAN_TARGET_OPTIONS,
     SAMPLE_TAG_OPTIONS, sampleTag,
     loadProducts,
     loadProductFields,

@@ -554,6 +554,53 @@
                   {{ r.sel ? `${r.sel} 与 ${r.std} 非等同字段（${r.rule}）` : `请选择与 ${r.std} 等同的出参字段` }}
                 </div>
                 <div v-else-if="r.cipher && !r.algoOk" class="required-mapping-error">请选择 {{ r.std }} 的实际加密方式</div>
+                <div v-else-if="r.std === 'create_time' && !r.cleanOk" class="required-mapping-error">
+                  {{ createTimeCleanValidation.message }}
+                </div>
+                <div v-if="r.std === 'create_time'" class="create-time-clean">
+                  <div class="create-time-clean-head">
+                    <span class="create-time-clean-label">Hive SQL 清洗表达式（可直接用于 SELECT，可选）</span>
+                    <a-select
+                      v-model="createTimeCleanRule.presetId"
+                      size="small"
+                      style="width: 250px"
+                      @change="applyCreateTimeCleanPreset"
+                    >
+                      <a-option v-for="p in DATE_CLEAN_PRESETS" :key="p.id" :value="p.id">{{ p.label }}</a-option>
+                    </a-select>
+                    <a-select
+                      v-if="createTimeCleanRule.presetId !== 'raw'"
+                      v-model="createTimeCleanRule.targetFormat"
+                      size="small"
+                      style="width: 190px"
+                      @change="onDateCleanTargetFormatChange"
+                    >
+                      <a-option v-for="o in DATE_CLEAN_TARGET_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</a-option>
+                    </a-select>
+                    <a-tag v-if="createTimeCleanValidation.valid" color="green" size="small">SQL 有效</a-tag>
+                    <a-tag v-else color="red" size="small">SQL 无效</a-tag>
+                  </div>
+                  <div class="create-time-clean-desc">{{ currentDateCleanPreset.description }}</div>
+                  <a-textarea
+                    v-if="createTimeCleanRule.presetId !== 'raw'"
+                    :model-value="createTimeCleanRule.hiveExpression"
+                    :rows="2"
+                    placeholder="直接写 Hive SQL 表达式，例如 CASE WHEN review_data RLIKE '^[0-9]{8}$' THEN review_data ELSE NULL END"
+                    @input="onCustomDateCleanExpression"
+                  />
+                  <div class="create-time-clean-sql-title">可直接复制到 SELECT 后（已带 create_time 别名）：</div>
+                  <code class="create-time-clean-sql mono">{{ resolvedCreateTimeSql }} AS create_time</code>
+                  <div v-if="createTimeCleanPreview.length" class="create-time-clean-preview">
+                    <div class="create-time-clean-preview-title">
+                      前端等价预览（字段 {{ createTimeSourceField || '—' }}；自定义 SQL 以 Hive 执行结果为准）
+                    </div>
+                    <div v-for="p in createTimeCleanPreview" :key="p.rowNo" class="create-time-clean-preview-row">
+                      <span class="mono">{{ p.raw || '—' }}</span>
+                      <span class="create-time-clean-arrow">→</span>
+                      <span class="mono create-time-clean-result">{{ p.cleaned || '—' }}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
               <!-- 独立字段 sample_tag：与 cert_no / create_time 并列，值来自枚举而非 CSV 列 -->
               <div class="required-mapping-item">
@@ -574,7 +621,7 @@
               </div>
             </div>
             <div class="table-tip">
-              标准字段固定，下拉选文件中等同的出参字段；sample_tag 为独立枚举字段，默认空、可选「通反样本」；密文列需声明厂商实际加密方式，入库统一转为 {{ STD_CIPHER_STORAGE }} 写入标准列，未完成无法进入下一步。
+              标准字段固定，下拉选文件中等同的出参字段；create_time 使用可直接放在 SELECT 后的 Hive SQL 表达式（CASE / regexp_extract / concat_ws / lpad / RLIKE / from_unixtime）清洗成 YYYYMMDD 或 yyyy-MM-dd HH:mm:ss 两种目标格式，字段名已带入；sample_tag 为独立枚举字段，默认空、可选「通反样本」；密文列需声明厂商实际加密方式，入库统一转为 {{ STD_CIPHER_STORAGE }} 写入标准列，未完成无法进入下一步。
             </div>
           </a-alert>
 
@@ -1040,6 +1087,15 @@
           </a-space>
           <span v-else class="table-tip" style="margin-top: 0">本批次未登记密文类必选字段的加密方式</span>
         </a-descriptions-item>
+        <a-descriptions-item label="create_time 清洗" :span="2">
+          <template v-if="persistRecord.mappingInfo.createTimeClean">
+            <a-tag size="small" color="green">{{ persistRecord.mappingInfo.createTimeClean.targetFormat }}</a-tag>
+            <span class="mono" style="margin-left: 8px">
+              {{ persistRecord.mappingInfo.createTimeClean.hiveExpression || '原样保留' }}
+            </span>
+          </template>
+          <span v-else class="table-tip" style="margin-top: 0">原样保留（旧记录未登记）</span>
+        </a-descriptions-item>
         <a-descriptions-item label="sample_tag">
           <a-tag v-if="persistRecord.mappingInfo.sampleTag" size="small" color="cyan">{{ persistRecord.mappingInfo.sampleTag }}</a-tag>
           <span v-else class="table-tip" style="margin-top: 0">未选择（默认空）</span>
@@ -1162,6 +1218,10 @@ const {
   REQUIRED_FIELD_MATCH, activeRequiredFieldMatch, requiredSourceSelection, catalogSourceFields, sourceFieldComment,
   requiredMappingStatus, requiredAllPassed, requiredPassedCount,
   cipherAlgorithmOptions, setRequiredCipher,
+  createTimeCleanRule, currentDateCleanPreset, createTimeCleanValidation, createTimeCleanPreview,
+  createTimeSourceField, resolvedCreateTimeSql, cleanCreateTime,
+  applyCreateTimeCleanPreset, onDateCleanTargetFormatChange, onCustomDateCleanExpression,
+  DATE_CLEAN_PRESETS, DATE_CLEAN_TARGET_OPTIONS,
   SAMPLE_TAG_OPTIONS, sampleTag,
   loadProducts, onMappingProductChange, onRequiredSourceChange,
   rematchFields, setMappingTarget,
@@ -1453,12 +1513,16 @@ const nextStep = async () => {
     if (!isCustomProduct.value && !requiredAllPassed.value) {
       const missField = requiredMappingStatus.value.filter((r) => !r.fieldOk)
       const missCipher = requiredMappingStatus.value.filter((r) => r.fieldOk && !r.algoOk)
+      const missClean = requiredMappingStatus.value.filter((r) => r.fieldOk && !r.cleanOk)
       const parts: string[] = []
       if (missField.length) {
         parts.push(`未绑定出参字段：${missField.map((m) => m.std).join('、')}`)
       }
       if (missCipher.length) {
         parts.push(`未选定实际加密方式：${missCipher.map((m) => m.std).join('、')}`)
+      }
+      if (missClean.length) {
+        parts.push(`清洗表达式无效：${createTimeCleanValidation.message}`)
       }
       Message.warning(`必选字段映射未完成（共 ${activeRequiredFieldMatch.value.length} 项）：${parts.join('；')}`)
       return
@@ -1945,6 +2009,78 @@ const applyBatchFromRoute = async (backid: string) => {
   margin-top: 4px;
   font-size: 12px;
   color: rgb(var(--red-6));
+}
+
+.create-time-clean {
+  min-width: 620px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+  background: var(--color-fill-1);
+}
+
+.create-time-clean-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.create-time-clean-label {
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+
+.create-time-clean-desc {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.create-time-clean-sql-title {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.create-time-clean-sql {
+  display: block;
+  margin-top: 2px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: var(--color-fill-2);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.create-time-clean-preview {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+
+.create-time-clean-preview-title {
+  margin-bottom: 4px;
+  color: var(--color-text-3);
+}
+
+.create-time-clean-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 20px;
+}
+
+.create-time-clean-arrow {
+  color: var(--color-text-4);
+}
+
+.create-time-clean-result {
+  font-weight: 600;
+  color: rgb(var(--green-6));
 }
 
 .selected-tip {

@@ -10,6 +10,7 @@
  */
 import type { NotifyRecord } from './notify'
 import type { EncryptionAlgorithm } from './encryptionAlgorithm'
+import type { DateCleanRule } from '../utils/dateCleanExpression'
 
 /**
  * 落库状态机（3.1）
@@ -219,6 +220,8 @@ export interface PersistRecord {
     inheritedFieldCount?: number
     /** 密文类必选字段声明的实际加密方式（未声明的字段不入列） */
     requiredCiphers?: RequiredCipherEntry[]
+    /** create_time 清洗表达式（旧记录未登记时按原样保留） */
+    createTimeClean?: DateCleanRule
     /** 独立字段 sample_tag 的枚举值（默认空不写入） */
     sampleTag?: string
   }
@@ -355,6 +358,8 @@ export interface TaskResumeContext {
   consistencyTargetTable: string
   /** 一致性校验 WHERE 过滤条件（t1 临时库 JOIN t2 目标表后的可编辑过滤条件） */
   consistencyWhereCondition?: string
+  /** create_time 清洗表达式（旧任务没有该字段时按原样保留） */
+  createTimeClean?: DateCleanRule
   /** 已匹配的前置外发任务 ID */
   outboundTaskIds: string[]
   /** 续做应落位的步骤序号（0 基） */

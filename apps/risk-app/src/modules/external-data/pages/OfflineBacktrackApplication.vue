@@ -17,10 +17,12 @@
       </div>
 
       <div class="form-row">
-        <div class="form-label is-required">添加样本</div>
+        <div class="form-label is-required">
+          添加样本<span v-if="samples.length" class="sample-count">{{ samples.length }}</span>
+        </div>
         <div class="form-control">
           <div class="sample-grid">
-            <button type="button" class="sample-add" @click="openSampleModal">
+            <button type="button" class="sample-add" @click="openSampleModal()">
               <span class="sample-add-icon"><icon-plus /></span>
               <span>添加样本</span>
             </button>
@@ -29,7 +31,10 @@
                 <a-tag size="small" :color="s.kind === 'library' ? 'arcoblue' : 'purple'">
                   {{ s.kind === 'library' ? '样本库' : 'CSV' }}
                 </a-tag>
-                <a-button type="text" size="mini" status="danger" @click="removeSample(s)">删除</a-button>
+                <a-space :size="2">
+                  <a-button type="text" size="mini" @click="openSampleModal(s)">编辑</a-button>
+                  <a-button type="text" size="mini" status="danger" @click="removeSample(s)">删除</a-button>
+                </a-space>
               </div>
               <div class="sample-card-name" :title="s.name">{{ s.name }}</div>
               <div class="sample-card-meta">
@@ -48,7 +53,7 @@
             </div>
           </div>
           <div class="table-tip sample-tip">
-            每个样本单独添加：在弹窗内完成样本来源、外数选择与必填字段校验；无需的样本（含 CSV）点卡片上的「删除」即可移除。
+            每个样本单独添加：在弹窗内完成样本来源、外数选择与必填字段校验；已添加的样本可点「编辑」调整外数与字段，点「删除」移除。
           </div>
         </div>
       </div>
@@ -58,6 +63,7 @@
         <div class="form-control">
           <a-textarea
             v-model="form.description"
+            class="description-input"
             placeholder="请填写回溯原因以及必要性说明"
             :rows="4"
             :max-length="500"
@@ -78,28 +84,30 @@
     <!-- 添加样本弹窗：样本来源 → 选择外数 → 匹配必填字段并校验，全部完成后才落为样本 -->
     <a-modal
       v-model:visible="sampleModalVisible"
-      title="添加样本"
+      :title="isEditing ? '编辑样本' : '添加样本'"
       :width="640"
       :body-style="{ maxHeight: 'calc(100vh - 180px)', overflowY: 'auto' }"
       @cancel="onModalCancel"
     >
-      <a-steps :current="draftStep" size="small" class="draft-steps">
+      <a-steps :current="draftStep + 1" small class="draft-steps" :changeable="draftMaxStep > 0" @change="onStepChange">
         <a-step title="样本来源" />
         <a-step title="选择外数" />
         <a-step title="匹配校验" />
       </a-steps>
 
-      <div v-show="draftStep === 0" class="draft-section">
+      <transition name="step-fade">
+        <div v-show="draftStep === 0" class="draft-section">
         <div class="section-title">1. 样本来源</div>
-        <a-radio-group v-model="sampleSource" type="button" class="source-switch" @change="onSourceChange">
+        <a-radio-group v-model="sampleSource" type="button" class="source-switch" :disabled="isEditing" @change="onSourceChange">
           <a-radio value="library">从样本库添加</a-radio>
           <a-radio value="upload">上传 CSV 样本</a-radio>
         </a-radio-group>
+        <div v-if="isEditing" class="table-tip edit-source-note">编辑模式仅调整外数与字段匹配，样本来源不可修改。</div>
 
         <template v-if="sampleSource === 'library'">
           <div class="modal-field">
             <div class="modal-label is-required">样本库</div>
-            <a-select v-model="picker.database" placeholder="请选择样本库" @change="onDatabaseChange">
+            <a-select v-model="picker.database" placeholder="请选择样本库" :disabled="isEditing" @change="onDatabaseChange">
               <a-option v-for="db in databaseOptions" :key="db" :value="db">{{ db }}</a-option>
             </a-select>
           </div>
@@ -108,7 +116,7 @@
             <a-select
               v-model="picker.table"
               :placeholder="picker.database ? '请选择样本表' : '请先选择样本库'"
-              :disabled="!picker.database"
+              :disabled="isEditing || !picker.database"
               allow-search
               @change="prepareLibraryDraft"
             >
@@ -127,36 +135,45 @@
         <template v-else>
           <div class="modal-field">
             <div class="modal-label is-required">CSV 文件</div>
-            <a-upload
-              :key="uploadKey"
-              :auto-upload="false"
-              :limit="1"
-              :show-file-list="false"
-              accept=".csv"
-              @change="onModalUploadChange"
-            >
-              <template #upload-button>
-                <div class="upload-drop">
-                  <p class="arco-upload-drag-icon"><icon-upload /></p>
-                  <div class="upload-title">点击或拖拽 CSV 文件到此处</div>
-                  <div class="table-tip">每次添加一个 CSV 样本，仅支持 UTF-8 编码</div>
-                </div>
-              </template>
-            </a-upload>
-            <div v-if="pendingCsv" class="pending-file">
-              <a-tag size="small" color="green">{{ pendingCsv.name }}</a-tag>
-              <a-button type="text" size="mini" @click="clearPendingCsv">移除</a-button>
-            </div>
+            <template v-if="isEditing">
+              <a-tag size="small" color="purple">{{ csvDraftName || draft?.name }}</a-tag>
+            </template>
+            <template v-else>
+              <a-upload
+                :key="uploadKey"
+                :auto-upload="false"
+                :limit="1"
+                :show-file-list="false"
+                accept=".csv"
+                @change="onModalUploadChange"
+              >
+                <template #upload-button>
+                  <div class="upload-drop">
+                    <p class="arco-upload-drag-icon"><icon-upload /></p>
+                    <div class="upload-title">点击或拖拽 CSV 文件到此处</div>
+                    <div class="table-tip">每次添加一个 CSV 样本，仅支持 UTF-8 编码</div>
+                  </div>
+                </template>
+              </a-upload>
+              <div v-if="pendingCsv" class="pending-file">
+                <a-tag size="small" color="green">{{ pendingCsv.name }}</a-tag>
+                <a-button type="text" size="mini" @click="clearPendingCsv">移除</a-button>
+              </div>
+            </template>
           </div>
         </template>
 
-        <div v-if="draft" class="draft-ready">
-          <a-tag size="small" color="green">样本已就绪</a-tag>
-          <span class="table-tip">{{ draft.name }} · {{ draft.columns.length }} 列 / {{ draft.rows.length.toLocaleString() }} 行</span>
+          <div v-if="draft" class="draft-ready">
+            <a-tag size="small" :color="isEditing ? 'arcoblue' : 'green'">
+              {{ isEditing ? '编辑中' : '样本已就绪' }}
+            </a-tag>
+            <span class="table-tip">{{ draft.name }} · {{ draft.columns.length }} 列 / {{ draft.rows.length.toLocaleString() }} 行</span>
+          </div>
         </div>
-      </div>
+      </transition>
 
-      <div v-show="draftStep === 1" class="draft-section">
+      <transition name="step-fade">
+        <div v-show="draftStep === 1" class="draft-section">
         <div class="section-title">2. 选择外数（可多选）</div>
         <a-select
           v-model="draftExternalData"
@@ -177,9 +194,14 @@
             <a-tag v-for="k in e.requiredParams" :key="k" size="small" color="orange">{{ paramLabel(k) }}</a-tag>
           </div>
         </div>
-      </div>
+        <div v-if="draftExternalData.length" class="draft-summary">
+          已选 {{ draftExternalData.length }} 个外数，需匹配 {{ draftDefs.length }} 个必填字段
+        </div>
+        </div>
+      </transition>
 
-      <div v-show="draftStep === 2" class="draft-section">
+      <transition name="step-fade">
+        <div v-show="draftStep === 2" class="draft-section">
         <div class="section-title">3. 匹配外数必填字段并校验</div>
         <template v-if="!draftExternalData.length">
           <div class="table-tip">请先选择外部数据，必填字段会自动列出。</div>
@@ -216,9 +238,11 @@
               <template #icon><icon-safe /></template>
               校验字段
             </a-button>
-            <a-tag v-if="draftValidation === 'success'" size="small" color="green">校验通过，可添加该样本</a-tag>
+            <a-tag v-if="draftValidation === 'success'" size="small" color="green">
+              校验通过，可{{ isEditing ? '保存修改' : '添加该样本' }}
+            </a-tag>
             <a-tag v-else-if="draftValidation === 'error'" size="small" color="red">校验未通过，请调整字段后重试</a-tag>
-            <span v-else class="table-tip">添加样本前需完成必填字段校验</span>
+            <span v-else class="table-tip">点击「{{ isEditing ? '保存修改' : '添加样本' }}」将自动校验</span>
           </div>
           <div v-for="c in failedChecks" :key="c.key" class="draft-error">
             {{ c.label }}：{{ c.errors.join('；') }}
@@ -227,7 +251,8 @@
             逐字段按上述格式要求校验，命中率不低于 95%，同一字段不可重复绑定。
           </div>
         </template>
-      </div>
+        </div>
+      </transition>
 
       <template #footer>
         <div class="wizard-footer">
@@ -236,7 +261,9 @@
           <a-space>
             <a-button @click="cancelSampleModal">取消</a-button>
             <a-button v-if="draftStep < 2" type="primary" @click="nextStep">下一步</a-button>
-            <a-button v-else type="primary" :loading="validating" @click="confirmSampleModal">添加样本</a-button>
+            <a-button v-else type="primary" :loading="validating" @click="confirmSampleModal">
+              {{ isEditing ? '保存修改' : '添加样本' }}
+            </a-button>
           </a-space>
         </div>
       </template>
@@ -319,7 +346,13 @@ const externalDataOptions = externalDataCatalogMock
 const allExternalData = computed(() => Array.from(new Set(samples.value.flatMap((s) => s.externalData))))
 const totalSampleRows = computed(() => samples.value.reduce((n, s) => n + s.rows.length, 0))
 const sampleSourceText = computed(() => samples.value.map((s) => s.name).join('、') || '—')
-const shortProductName = (name: string) => name.split('-')[0]
+const shortProductName = (name: string) => {
+  const [prefix, ...rest] = name.split('-')
+  if (rest.length && ['百行', '朴道', '钱塘'].includes(prefix)) {
+    return rest.join('-')
+  }
+  return name
+}
 
 const loadSampleTables = async () => {
   sampleTables.value = await listOnlineSampleTables()
@@ -376,6 +409,10 @@ const draftDefs = computed(() => {
 
 /** 弹窗分步：0 样本来源 / 1 选择外数 / 2 匹配校验 */
 const draftStep = ref(0)
+const draftMaxStep = ref(0)
+const editingUid = ref<string | null>(null)
+const csvDraftName = ref('')
+const isEditing = computed(() => Boolean(editingUid.value))
 
 const failedChecks = computed(() => PARAM_DEFS
   .map((d) => ({ key: d.key, label: d.label, check: draftResults[d.key] }))
@@ -406,14 +443,53 @@ const resetSampleModal = () => {
   resetDraftData()
   csvParseSeq += 1
   draftStep.value = 0
+  draftMaxStep.value = 0
+  editingUid.value = null
+  csvDraftName.value = ''
 }
 
-const openSampleModal = () => {
+/** 新增时无参；编辑时回填样本来源、外数、字段映射与校验结果，默认落在第三步 */
+const openSampleModal = (sample?: SampleEntry) => {
   if (!picker.database && databaseOptions.value.length) {
     picker.database = databaseOptions.value[0]
   }
   resetSampleModal()
+  if (sample) {
+    editingUid.value = sample.uid
+    sampleSource.value = sample.kind
+    picker.database = sample.database || picker.database
+    picker.table = sample.table || ''
+    csvDraftName.value = sample.kind === 'upload' ? sample.name : ''
+    draft.value = {
+      uid: sample.uid,
+      kind: sample.kind,
+      name: sample.name,
+      database: sample.database,
+      table: sample.table,
+      columns: [...sample.columns],
+      rows: sample.rows,
+      skipped: sample.skipped,
+    }
+    draftExternalData.value = [...sample.externalData]
+    for (const d of PARAM_DEFS) {
+      draftBindings[d.key] = sample.bindings[d.key] || ''
+    }
+    for (const c of sample.checks) {
+      draftResults[c.key] = c
+    }
+    draftValidation.value = 'success'
+    draftStep.value = 2
+    draftMaxStep.value = 2
+  }
   sampleModalVisible.value = true
+}
+
+/** Arco Steps 抛出的是 1 基步骤号，页面内部使用 0 基 */
+const onStepChange = (step: number) => {
+  const target = step - 1
+  if (target >= 0 && target <= draftMaxStep.value) {
+    draftStep.value = target
+  }
 }
 
 const nextStep = () => {
@@ -423,6 +499,7 @@ const nextStep = () => {
       return
     }
     draftStep.value = 1
+    draftMaxStep.value = Math.max(draftMaxStep.value, 1)
     return
   }
   if (draftStep.value === 1) {
@@ -431,6 +508,7 @@ const nextStep = () => {
       return
     }
     draftStep.value = 2
+    draftMaxStep.value = 2
     autoBindDraft()
   }
 }
@@ -771,11 +849,12 @@ const confirmSampleModal = async () => {
       return
     }
   }
-  if (samples.value.some((s) => s.uid === current.uid)) {
+  const editing = editingUid.value
+  if (!editing && samples.value.some((s) => s.uid === current.uid)) {
     Message.warning(`样本「${current.name}」已在列表中`)
     return
   }
-  samples.value.push({
+  const entry: SampleEntry = {
     uid: current.uid,
     kind: current.kind,
     name: current.name,
@@ -787,8 +866,19 @@ const confirmSampleModal = async () => {
     externalData: [...draftExternalData.value],
     bindings: Object.fromEntries(draftDefs.value.map((d) => [d.key, draftBindings[d.key]])),
     checks: draftDefs.value.map((d) => draftResults[d.key]!).filter((c) => c && c.ok),
-  })
-  Message.success(`已添加样本 ${current.name}，外数 ${draftExternalData.value.length} 个，必填字段校验通过`)
+  }
+  if (editing) {
+    const idx = samples.value.findIndex((s) => s.uid === editing)
+    if (idx < 0) {
+      Message.warning('该样本已不存在，请刷新后重试')
+      return
+    }
+    samples.value.splice(idx, 1, entry)
+    Message.success(`已更新样本 ${current.name}，外数 ${draftExternalData.value.length} 个，必填字段校验通过`)
+  } else {
+    samples.value.push(entry)
+    Message.success(`已添加样本 ${current.name}，外数 ${draftExternalData.value.length} 个，必填字段校验通过`)
+  }
   sampleModalVisible.value = false
   resetSampleModal()
 }
@@ -959,10 +1049,28 @@ onMounted(() => {
   color: var(--color-text-3);
 }
 
+.sample-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: rgb(var(--primary-1));
+  color: rgb(var(--primary-6));
+  font-size: 12px;
+}
+
 .sample-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.description-input {
+  max-width: 720px;
 }
 
 .sample-add {
@@ -1057,6 +1165,34 @@ onMounted(() => {
 
 .draft-steps {
   margin-bottom: 20px;
+}
+
+.step-fade-enter-active,
+.step-fade-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.step-fade-enter-from {
+  opacity: 0;
+  transform: translateX(8px);
+}
+
+.step-fade-leave-to {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+.edit-source-note {
+  margin-bottom: 10px;
+}
+
+.draft-summary {
+  margin-top: 10px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: rgb(var(--primary-1));
+  color: rgb(var(--primary-6));
+  font-size: 12px;
 }
 
 .wizard-footer {

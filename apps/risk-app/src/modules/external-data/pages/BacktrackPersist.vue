@@ -622,22 +622,17 @@
                     <a-tooltip content="用前端 CSV 前 5 行样例构造 tmp 表，生成可直接运行的 Hive 脚本；自定义 SQL 以 Hive 执行结果为准">
                       <span class="create-time-script-label">测试脚本（基于 CSV 样例数据）：</span>
                     </a-tooltip>
-                    <a-button type="text" size="mini" @click="copyCreateTimeTestScript">
-                      <template #icon><icon-copy /></template>
-                      复制脚本
-                    </a-button>
+                    <a-space :size="4">
+                      <a-button type="outline" size="mini" :loading="testSqlLoading" @click="runCreateTimeTest">
+                        执行测试
+                      </a-button>
+                      <a-button type="text" size="mini" @click="copyCreateTimeTestScript">
+                        <template #icon><icon-copy /></template>
+                        复制脚本
+                      </a-button>
+                    </a-space>
                   </div>
                   <pre class="create-time-clean-sql mono">{{ createTimeTestScript }}</pre>
-                  <div v-if="createTimeCleanPreview.length" class="create-time-clean-preview">
-                    <div class="create-time-clean-preview-title">
-                      样本数据预览（前 5 行，字段 {{ createTimeSourceField || '—' }}）
-                    </div>
-                    <div v-for="p in createTimeCleanPreview" :key="p.rowNo" class="create-time-clean-preview-row">
-                      <span class="mono">{{ p.raw || '—' }}</span>
-                      <span class="create-time-clean-arrow">→</span>
-                      <span class="mono create-time-clean-result">{{ p.cleaned || '—' }}</span>
-                    </div>
-                  </div>
                   <div v-if="createTimeCleanRule.presetId === 'custom'" class="table-tip create-time-custom-tip">
                     自定义 SQL 无法在浏览器模拟，实际清洗结果以 Hive 执行为准。
                   </div>
@@ -1093,6 +1088,34 @@
       </a-table>
     </a-modal>
 
+    <!-- create_time 测试脚本执行结果（前端模拟） -->
+    <a-modal v-model:visible="testSqlVisible" title="测试脚本执行结果" :width="760">
+      <a-alert type="info" style="margin-bottom: 12px">
+        前端模拟执行：使用上方 CSV 样例数据与当前清洗规则生成结果，未连接真实 Hive；正式执行请以 Hive 结果为准。
+      </a-alert>
+      <a-table :data="testSqlRows" :pagination="false" size="small" row-key="rowNo">
+        <template #columns>
+          <a-table-column title="行号" data-index="rowNo" :width="70" />
+          <a-table-column :title="`原始值（${createTimeSourceField || '—'}）`" ellipsis tooltip>
+            <template #cell="{ record }"><span class="mono">{{ record.raw || '—' }}</span></template>
+          </a-table-column>
+          <a-table-column title="清洗结果（create_time）" ellipsis tooltip>
+            <template #cell="{ record }"><span class="mono create-time-clean-result">{{ record.cleaned }}</span></template>
+          </a-table-column>
+          <a-table-column title="状态" :width="120">
+            <template #cell="{ record }">
+              <a-tag size="small" :color="record.ok ? 'green' : 'orange'">{{ record.note }}</a-tag>
+            </template>
+          </a-table-column>
+        </template>
+      </a-table>
+      <div class="create-time-clean-sql-title">执行的脚本</div>
+      <pre class="create-time-clean-sql mono">{{ createTimeTestScript }}</pre>
+      <template #footer>
+        <a-button type="primary" @click="testSqlVisible = false">关闭</a-button>
+      </template>
+    </a-modal>
+
     <!-- 落库记录抽屉（R54） -->
     <a-drawer v-model:visible="recordVisible" title="落库记录" :width="780" :footer="false">
       <a-descriptions v-if="persistRecord" :column="2" bordered size="small">
@@ -1366,6 +1389,33 @@ const copyCreateTimeTestScript = async () => {
   } catch {
     Message.warning('复制失败，请手动选择脚本复制')
   }
+}
+
+/** 前端模拟执行测试脚本：用同一份 CSV 样例数据与清洗规则产出结果，不连接真实 Hive */
+const testSqlVisible = ref(false)
+const testSqlLoading = ref(false)
+const testSqlRows = ref<Array<{ rowNo: string; raw: string; cleaned: string; ok: boolean; note: string }>>([])
+
+const runCreateTimeTest = async () => {
+  const preview = createTimeCleanPreview.value
+  if (!preview.length) {
+    Message.warning('暂无样例数据，请先上传 CSV 并完成字段映射')
+    return
+  }
+  testSqlLoading.value = true
+  await new Promise((r) => setTimeout(r, 400))
+  testSqlRows.value = preview.map((p) => {
+    const cleaned = p.cleaned || ''
+    return {
+      rowNo: p.rowNo,
+      raw: String(p.raw ?? ''),
+      cleaned: cleaned || '—',
+      ok: Boolean(cleaned),
+      note: cleaned ? '清洗成功' : '未匹配 / 置空',
+    }
+  })
+  testSqlLoading.value = false
+  testSqlVisible.value = true
 }
 
 /**
@@ -2214,24 +2264,6 @@ const applyBatchFromRoute = async (backid: string) => {
   white-space: pre-wrap;
   word-break: break-word;
   overflow: auto;
-}
-
-.create-time-clean-preview {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--color-text-2);
-}
-
-.create-time-clean-preview-title {
-  margin-bottom: 4px;
-  color: var(--color-text-3);
-}
-
-.create-time-clean-preview-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  line-height: 20px;
 }
 
 .create-time-clean-arrow {

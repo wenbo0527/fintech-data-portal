@@ -521,7 +521,12 @@
           <a-alert v-if="!isCustomProduct" :type="requiredAllPassed ? 'success' : 'warning'" style="margin-bottom: 12px">
             <template #title>必选字段映射（{{ activeRequiredFieldMatch.length + 1 }} 项）</template>
             <div class="required-mapping-list">
-              <div v-for="r in requiredMappingStatus" :key="r.std" class="required-mapping-item">
+              <div
+                v-for="r in requiredMappingStatus"
+                :key="r.std"
+                class="required-mapping-item"
+                :class="{ 'is-wide': r.std === 'create_time' }"
+              >
                 <div class="required-mapping-label">
                   <b>{{ r.std }}</b>
                   <span class="required-mapping-stddesc">{{ r.stdLabel }}</span>
@@ -549,6 +554,15 @@
                       {{ a.label }}<template v-if="!a.recommended">（不推荐）</template>
                     </a-option>
                   </a-select>
+                  <template v-if="r.std === 'create_time'">
+                    <a-button type="text" size="mini" @click="createTimePanelOpen = !createTimePanelOpen">
+                      <template #icon><icon-down v-if="!createTimePanelOpen" /><icon-up v-else /></template>
+                      {{ createTimePanelOpen ? '收起清洗配置' : '配置清洗规则' }}
+                    </a-button>
+                    <a-tag size="small" :color="createTimeCleanValidation.valid ? 'green' : 'red'">
+                      {{ currentDateCleanPreset.label }} · {{ createTimeCleanRule.targetFormat }}
+                    </a-tag>
+                  </template>
                 </div>
                 <div v-if="!r.fieldOk" class="required-mapping-error">
                   {{ r.sel ? `${r.sel} 与 ${r.std} 非等同字段（${r.rule}）` : `请选择与 ${r.std} 等同的出参字段` }}
@@ -557,9 +571,9 @@
                 <div v-else-if="r.std === 'create_time' && !r.cleanOk" class="required-mapping-error">
                   {{ createTimeCleanValidation.message }}
                 </div>
-                <div v-if="r.std === 'create_time'" class="create-time-clean">
+                <div v-if="r.std === 'create_time' && createTimePanelOpen" class="create-time-clean">
                   <div class="create-time-clean-head">
-                    <span class="create-time-clean-label">Hive SQL 清洗表达式（可直接用于 SELECT，可选）</span>
+                    <span class="create-time-clean-label">清洗方案</span>
                     <a-select
                       v-model="createTimeCleanRule.presetId"
                       size="small"
@@ -568,19 +582,35 @@
                     >
                       <a-option v-for="p in DATE_CLEAN_PRESETS" :key="p.id" :value="p.id">{{ p.label }}</a-option>
                     </a-select>
-                    <a-select
-                      v-if="createTimeCleanRule.presetId !== 'raw'"
-                      v-model="createTimeCleanRule.targetFormat"
-                      size="small"
-                      style="width: 190px"
-                      @change="onDateCleanTargetFormatChange"
-                    >
-                      <a-option v-for="o in DATE_CLEAN_TARGET_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</a-option>
-                    </a-select>
-                    <a-tag v-if="createTimeCleanValidation.valid" color="green" size="small">SQL 有效</a-tag>
-                    <a-tag v-else color="red" size="small">SQL 无效</a-tag>
+                    <template v-if="createTimeCleanRule.presetId !== 'raw'">
+                      <span class="table-tip">目标格式</span>
+                      <a-select
+                        v-model="createTimeCleanRule.targetFormat"
+                        size="small"
+                        style="width: 190px"
+                        @change="onDateCleanTargetFormatChange"
+                      >
+                        <a-option v-for="o in DATE_CLEAN_TARGET_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</a-option>
+                      </a-select>
+                      <span v-if="createTimeCleanRule.presetId === 'custom'" class="table-tip">自定义 SQL 仅作留档</span>
+                    </template>
+                    <a-tooltip :content="createTimeCleanValidation.message || '表达式合法'">
+                      <a-tag :color="createTimeCleanValidation.valid ? 'green' : 'red'" size="small">
+                        {{ createTimeCleanValidation.valid ? 'SQL 有效' : 'SQL 无效' }}
+                      </a-tag>
+                    </a-tooltip>
                   </div>
                   <div class="create-time-clean-desc">{{ currentDateCleanPreset.description }}</div>
+                  <div class="create-time-clean-hint">
+                    等同出参字段：<b class="mono">{{ createTimeSourceField || '—' }}</b>
+                    <span class="table-tip">预置 SQL 随字段自动替换；自定义 SQL 需自行维护字段名。</span>
+                  </div>
+                  <div v-if="currentDateCleanPreset.sample" class="create-time-sample">
+                    <span class="table-tip">方案示例</span>
+                    <span class="mono">{{ currentDateCleanPreset.sample }}</span>
+                    <span class="create-time-clean-arrow">→</span>
+                    <span class="mono create-time-clean-result">{{ cleanCreateTime(currentDateCleanPreset.sample) || '—' }}</span>
+                  </div>
                   <a-textarea
                     v-if="createTimeCleanRule.presetId !== 'raw'"
                     :model-value="createTimeCleanRule.hiveExpression"
@@ -588,17 +618,28 @@
                     placeholder="直接写 Hive SQL 表达式，例如 CASE WHEN review_data RLIKE '^[0-9]{8}$' THEN review_data ELSE NULL END"
                     @input="onCustomDateCleanExpression"
                   />
-                  <div class="create-time-clean-sql-title">可直接复制到 SELECT 后（已带 create_time 别名）：</div>
-                  <code class="create-time-clean-sql mono">{{ resolvedCreateTimeSql }} AS create_time</code>
+                  <div class="create-time-clean-sql-title">
+                    <a-tooltip content="用前端 CSV 前 5 行样例构造 tmp 表，生成可直接运行的 Hive 脚本；自定义 SQL 以 Hive 执行结果为准">
+                      <span class="create-time-script-label">测试脚本（基于 CSV 样例数据）：</span>
+                    </a-tooltip>
+                    <a-button type="text" size="mini" @click="copyCreateTimeTestScript">
+                      <template #icon><icon-copy /></template>
+                      复制脚本
+                    </a-button>
+                  </div>
+                  <pre class="create-time-clean-sql mono">{{ createTimeTestScript }}</pre>
                   <div v-if="createTimeCleanPreview.length" class="create-time-clean-preview">
                     <div class="create-time-clean-preview-title">
-                      前端等价预览（字段 {{ createTimeSourceField || '—' }}；自定义 SQL 以 Hive 执行结果为准）
+                      样本数据预览（前 5 行，字段 {{ createTimeSourceField || '—' }}）
                     </div>
                     <div v-for="p in createTimeCleanPreview" :key="p.rowNo" class="create-time-clean-preview-row">
                       <span class="mono">{{ p.raw || '—' }}</span>
                       <span class="create-time-clean-arrow">→</span>
                       <span class="mono create-time-clean-result">{{ p.cleaned || '—' }}</span>
                     </div>
+                  </div>
+                  <div v-if="createTimeCleanRule.presetId === 'custom'" class="table-tip create-time-custom-tip">
+                    自定义 SQL 无法在浏览器模拟，实际清洗结果以 Hive 执行为准。
                   </div>
                 </div>
               </div>
@@ -1158,7 +1199,7 @@ import { Message } from '@arco-design/web-vue'
 import {
   IconSearch, IconSave, IconUpload, IconSafe, IconFindReplace, IconRefresh,
   IconEye, IconFile, IconSend, IconStorage, IconCheckCircle, IconExclamationCircleFill,
-  IconFolder, IconArchive, IconLock, IconLoading,
+  IconFolder, IconArchive, IconLock, IconLoading, IconDown, IconUp, IconCopy,
 } from '@arco-design/web-vue/es/icon'
 import SqlPreviewBlock from '../components/SqlPreviewBlock.vue'
 import { useBacktrackPersist } from '../composables/useBacktrackPersist'
@@ -1243,6 +1284,89 @@ const {
   persistRecord, recordVisible, buildPersistRecord, openPersistRecord,
   createdTasks, createPersistTask, finishPersistTask, restoreFromResumeContext, restoreFromBackid,
 } = flow
+
+/** create_time 清洗配置默认收起，仅展示摘要；校验失败时自动展开 */
+const createTimePanelOpen = ref(false)
+watch(() => createTimeCleanValidation.value.valid, (valid) => {
+  if (!valid) {
+    createTimePanelOpen.value = true
+  }
+})
+
+/** 展示用格式化：只插入空白字符，不改写表达式；复制仍使用原始单行 SQL */
+const formatSqlForDisplay = (sql: string): string => {
+  if (sql.length <= 72) {
+    return sql
+  }
+  let out = ''
+  let inQuote = false
+  let depth = 0
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i]
+    if (ch === "'") {
+      inQuote = !inQuote
+      out += ch
+      continue
+    }
+    if (!inQuote && ch === '(') {
+      depth++
+      out += ch
+      continue
+    }
+    if (!inQuote && ch === ')') {
+      depth = Math.max(0, depth - 1)
+      out += ch
+      continue
+    }
+    if (!inQuote && ch === ',' && sql[i + 1] === ' ') {
+      out += `,\n${'  '.repeat(Math.min(depth + 1, 4))}`
+      i++
+      continue
+    }
+    out += ch
+  }
+  return out
+    .replace(/\s+CASE WHEN\s+/g, '\nCASE WHEN ')
+    .replace(/\s+THEN\s+/g, '\n  THEN ')
+    .replace(/\s+ELSE\s+/g, '\n  ELSE ')
+    .replace(/\s+END\b/g, '\nEND')
+}
+
+/** 用前端 CSV 样例数据构造 tmp 表，生成可直接运行的 Hive 测试脚本 */
+const createTimeTestScript = computed(() => {
+  const field = createTimeSourceField.value || 'create_time'
+  const expr = resolvedCreateTimeSql.value || field
+  const samples = createTimeCleanPreview.value.map((p) => String(p.raw ?? ''))
+  if (!samples.length) {
+    return `-- 暂无 CSV 样例数据，请先上传文件并进入字段映射\n-- 清洗表达式：\nSELECT ${expr} AS create_time;`
+  }
+  const escapeHive = (value: string) => value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, '\\r')
+    .replace(/\n/g, '\\n')
+  const rows = samples
+    .map((value, i) => `${i === 0 ? 'SELECT' : 'UNION ALL SELECT'} '${escapeHive(value)}' AS ${field}`)
+    .join('\n')
+  const indentedExpr = formatSqlForDisplay(expr)
+    .split('\n')
+    .map((line, i) => (i === 0 ? line : `  ${line}`))
+    .join('\n')
+  return `WITH tmp AS (\n${rows}\n)\nSELECT\n  ${field} AS raw_value,\n  ${indentedExpr} AS create_time\nFROM tmp;`
+})
+
+const copyCreateTimeTestScript = async () => {
+  if (!navigator.clipboard) {
+    Message.warning('当前浏览器不支持自动复制，请手动选择脚本复制')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(createTimeTestScript.value)
+    Message.success('已复制 create_time 测试脚本')
+  } catch {
+    Message.warning('复制失败，请手动选择脚本复制')
+  }
+}
 
 /**
  * 批次上下文（从服务任务列表点击 backid 进入时填充）
@@ -1986,6 +2110,10 @@ const applyBatchFromRoute = async (backid: string) => {
   min-width: 220px;
 }
 
+.required-mapping-item.is-wide {
+  flex: 1 1 100%;
+}
+
 .required-mapping-label {
   margin-bottom: 4px;
   font-size: 13px;
@@ -2038,22 +2166,54 @@ const applyBatchFromRoute = async (backid: string) => {
   color: var(--color-text-3);
 }
 
+.create-time-clean-hint,
+.create-time-sample {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+
+.create-time-sample {
+  padding: 5px 8px;
+  border-radius: 3px;
+  background: var(--color-fill-2);
+}
+
 .create-time-clean-sql-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 6px;
   font-size: 12px;
   color: var(--color-text-3);
 }
 
+.create-time-script-label {
+  border-bottom: 1px dashed var(--color-text-4);
+  cursor: help;
+}
+
+.create-time-custom-tip {
+  margin-top: 6px;
+}
+
 .create-time-clean-sql {
   display: block;
-  margin-top: 2px;
+  max-height: 180px;
+  margin: 2px 0 0;
   padding: 6px 8px;
   border-radius: 3px;
   background: var(--color-fill-2);
   font-size: 12px;
   line-height: 18px;
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: break-word;
+  overflow: auto;
 }
 
 .create-time-clean-preview {

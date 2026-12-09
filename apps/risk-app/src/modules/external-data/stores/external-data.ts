@@ -89,7 +89,7 @@ const demoServiceApplicationsMock: any[] = [
           cc: 'pd-risk@pd.com',
           path: '/data/external_backtrack/BACK20261208001/',
           subject: '【外数离线回溯】WO-OFF-20261208-001 样本外发确认',
-          body: '您好，\n本次外数离线回溯外发文件已保存至整体路径：/data/external_backtrack/BACK20261208001/\n\n样本数据 database.ws_table1：外发有效样本量 1,000,000 条，关联外数 朴道小额反欺诈、京东盘古分、度小满定制分。\n样本数据 database.ws_table2：外发有效样本量 1,000 条，关联外数 学信网、字节17176。\n\n请按上述外数与有效样本量进行回溯处理。',
+          body: '您好，\n本次外数离线回溯外发文件已保存至整体路径：/data/external_backtrack/BACK20261208001/\n\n关联外数：朴道小额反欺诈、京东盘古分、度小满定制分、学信网、字节17176\n样本数：2 个；外发有效样本量合计：1,001,000 条\n\n样本数据 database.ws_table1：外发有效样本量 1,000,000 条，关联外数 朴道小额反欺诈、京东盘古分、度小满定制分。\n样本数据 database.ws_table2：外发有效样本量 1,000 条，关联外数 学信网、字节17176。\n\n请按上述外数与有效样本量进行回溯处理。',
         },
         samples: [
           { name: 'database.ws_table1', externalData: '朴道小额反欺诈、京东盘古分、度小满定制分', agency: '百行', validRows: 1000000, totalRows: 1000000 },
@@ -166,7 +166,7 @@ const demoServiceApplicationsMock: any[] = [
           cc: 'pd-risk@pd.com',
           path: '/data/external_backtrack/BACK20261206002/',
           subject: '【外数离线回溯】WO-OFF-20261206-002 样本外发确认',
-          body: '您好，\n本次外数离线回溯外发文件已保存至整体路径：/data/external_backtrack/BACK20261206002/\n\n样本数据 BH_RETRO_1206.csv：外发有效样本量 49,980 条，关联外数 百行-信用评分标准版。\n\n请按上述外数与有效样本量进行回溯处理。',
+          body: '您好，\n本次外数离线回溯外发文件已保存至整体路径：/data/external_backtrack/BACK20261206002/\n\n关联外数：百行-信用评分标准版\n样本数：1 个；外发有效样本量合计：49,980 条\n\n样本数据 BH_RETRO_1206.csv：外发有效样本量 49,980 条，关联外数 百行-信用评分标准版。\n\n请按上述外数与有效样本量进行回溯处理。',
         },
         samples: [
           { name: 'BH_RETRO_1206.csv', externalData: '百行-信用评分标准版', agency: '百行', validRows: 49980, totalRows: 50000 },

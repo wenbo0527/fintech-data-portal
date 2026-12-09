@@ -103,84 +103,48 @@
     <a-drawer v-model:visible="detailVisible" :width="detailTask?.application?.approval?.email ? 1080 : 880" title="任务详情">
       <template v-if="detailTask">
         <a-tabs v-model:active-key="detailTab" type="card-gutter">
-          <!-- 任务信息（含续做信息与失败原因） -->
+          <!-- 任务信息：任务字段 + 申请摘要 + 样本，去除重复字段 -->
           <a-tab-pane key="info" title="任务信息">
-            <a-descriptions :column="2" bordered size="small" title="任务信息">
+            <a-descriptions :column="2" bordered size="small">
               <a-descriptions-item label="任务ID">
                 <span class="mono">{{ detailTask.taskId }}</span>
               </a-descriptions-item>
-              <a-descriptions-item label="任务类型">
-                {{ detailTask.displayTaskType }}
-                <span v-if="detailTask.taskType !== detailTask.displayTaskType" class="dim">（{{ detailTask.taskType }}）</span>
-              </a-descriptions-item>
+              <a-descriptions-item label="任务类型">{{ detailTask.displayTaskType }}</a-descriptions-item>
               <a-descriptions-item label="执行状态">
                 <a-tag :color="statusColor(detailTask.status)">{{ detailTask.status }}</a-tag>
-              </a-descriptions-item>
-              <a-descriptions-item label="任务性质">
-                <a-tag :color="detailTask.writeOperation ? 'orange' : 'blue'" size="small">
-                  {{ detailTask.writeOperation ? '写操作' : '只读' }}
-                </a-tag>
               </a-descriptions-item>
               <a-descriptions-item label="关联backid">
                 <span class="mono">{{ detailTask.backid || '—' }}</span>
               </a-descriptions-item>
-              <a-descriptions-item label="合作机构">{{ detailTask.agencyName }}</a-descriptions-item>
-              <a-descriptions-item label="文件名" :span="2">{{ detailTask.fileName }}</a-descriptions-item>
-              <a-descriptions-item label="创建时间">{{ detailTask.createTime }}</a-descriptions-item>
-              <a-descriptions-item label="完成时间">{{ detailTask.finishTime || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="操作人">{{ detailTask.operator }}</a-descriptions-item>
-              <a-descriptions-item label="卡死阈值">
-                {{ detailTask.stuckThresholdMinutes ? `${detailTask.stuckThresholdMinutes} 分钟` : '—' }}
+              <a-descriptions-item label="合作机构">
+                {{ detailTask.application?.agency?.name || detailTask.agencyName || '—' }}
               </a-descriptions-item>
-              <a-descriptions-item label="文件指纹" :span="2">
-                <span class="mono">{{ detailTask.fileFingerprint || '—' }}</span>
+              <a-descriptions-item label="样本数">
+                {{ detailTask.application ? applicationSampleCount : '—' }}
               </a-descriptions-item>
-              <a-descriptions-item v-if="detailTask.failReason" label="失败原因" :span="2">
-                <span class="fail-reason">{{ detailTask.failReason }}</span>
+              <a-descriptions-item label="总有效样本量">
+                {{ detailTask.application ? `${totalValidSampleRows.toLocaleString()} 条` : '—' }}
               </a-descriptions-item>
-            </a-descriptions>
-
-            <a-descriptions v-if="detailTask.resumeContext" :column="2" bordered size="small" title="续做信息">
-              <a-descriptions-item label="外数产品">{{ detailTask.resumeContext.product || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="接口号">{{ detailTask.resumeContext.interfaceId || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="Hive目标表">{{ detailTask.resumeContext.hiveTables?.join('、') || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="分区值">{{ detailTask.resumeContext.partitionValue || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="回溯日期">{{ detailTask.resumeContext.reviewDate || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="一致性校验目标表">{{ detailTask.resumeContext.consistencyTargetTable || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="续做落位">
-                第 {{ detailTask.resumeContext.resumeStep + 1 }} 步
+              <a-descriptions-item label="关联外数" :span="2">
+                <a-space wrap :size="4">
+                  <a-tag
+                    v-for="e in detailTask.application?.externalData || []"
+                    :key="e.name"
+                    size="small"
+                    color="purple"
+                  >
+                    {{ e.name }}
+                  </a-tag>
+                  <span v-if="!detailTask.application?.externalData?.length" class="dim">—</span>
+                </a-space>
               </a-descriptions-item>
-              <a-descriptions-item label="前置外发任务">
-                {{ detailTask.resumeContext.outboundTaskIds.join('、') || '—' }}
+              <a-descriptions-item label="申请说明" :span="2">
+                {{ detailTask.application?.description || '—' }}
               </a-descriptions-item>
             </a-descriptions>
 
             <template v-if="detailTask.application">
-              <a-descriptions :column="2" bordered size="small" title="申请信息">
-                <a-descriptions-item label="申请名称" :span="2">{{ detailTask.application.name }}</a-descriptions-item>
-                <a-descriptions-item label="批次 backid">
-                  <span class="mono">{{ detailTask.application.backid || '—' }}</span>
-                </a-descriptions-item>
-                <a-descriptions-item label="申请状态">
-                  <a-tag size="small" color="arcoblue">{{ applicationStatusLabel(detailTask.application.status) }}</a-tag>
-                </a-descriptions-item>
-                <a-descriptions-item label="当前阶段">{{ applicationStageLabel(detailTask.application.currentStage) }}</a-descriptions-item>
-                <a-descriptions-item label="合作机构">{{ detailTask.application.agency.name || '—' }}</a-descriptions-item>
-                <a-descriptions-item label="征信编号">{{ detailTask.application.agency.licenseNo || '—' }}</a-descriptions-item>
-                <a-descriptions-item label="样本数">{{ detailTask.application.sampleSummary.count }}</a-descriptions-item>
-                <a-descriptions-item label="样本行数">{{ detailTask.application.sampleSummary.rows.toLocaleString() }}</a-descriptions-item>
-                <a-descriptions-item label="关联外数" :span="2">
-                  <a-space wrap :size="4">
-                    <a-tag v-for="e in detailTask.application.externalData" :key="e.name" size="small" color="purple">
-                      {{ e.name }}{{ e.interfaceId ? `（${e.interfaceId}）` : '' }}
-                    </a-tag>
-                    <span v-if="!detailTask.application.externalData.length" class="dim">—</span>
-                  </a-space>
-                </a-descriptions-item>
-                <a-descriptions-item label="申请说明" :span="2">{{ detailTask.application.description || '—' }}</a-descriptions-item>
-              </a-descriptions>
-
-              <div class="application-section-title">样本与字段校验</div>
+              <div class="application-section-title">样本</div>
               <a-table
                 :data="detailTask.application.samples"
                 :pagination="false"
@@ -190,24 +154,16 @@
               >
                 <template #columns>
                   <a-table-column title="样本" data-index="name" ellipsis tooltip />
-                  <a-table-column title="来源" :width="80">
+                  <a-table-column title="来源" :width="90">
                     <template #cell="{ record }">
                       {{ record.kind === 'library' ? '样本库' : 'CSV' }}
                     </template>
                   </a-table-column>
-                  <a-table-column title="列 / 行" :width="110">
+                  <a-table-column title="列 / 行" :width="130">
                     <template #cell="{ record }">{{ record.columns }} / {{ record.rows.toLocaleString() }}</template>
                   </a-table-column>
-                  <a-table-column title="关联外数" :width="220" ellipsis tooltip>
+                  <a-table-column title="关联外数" ellipsis tooltip>
                     <template #cell="{ record }">{{ record.externalData.join('、') || '—' }}</template>
-                  </a-table-column>
-                  <a-table-column title="字段绑定与校验">
-                    <template #cell="{ record }">
-                      <div v-for="c in record.checks" :key="c.field" class="application-check">
-                        {{ c.field }} → {{ c.column }}（{{ c.hitCount }}/{{ c.total }}）
-                      </div>
-                      <span v-if="!record.checks.length" class="dim">—</span>
-                    </template>
                   </a-table-column>
                 </template>
               </a-table>
@@ -369,7 +325,11 @@
                   按模板生成正文
                 </a-button>
               </div>
-              <a-textarea v-model="approvalDraft.body" :rows="7" placeholder="请输入邮件正文" />
+              <a-textarea
+                v-model="approvalDraft.body"
+                :auto-size="{ minRows: 12, maxRows: 18 }"
+                placeholder="请输入邮件正文"
+              />
               <div class="flow-readonly-tip">邮件设置为纯前端演示，不做真实邮件发送。</div>
             </div>
           </a-tab-pane>
@@ -588,9 +548,6 @@ const serviceStatusToTaskStatus = (status: string): AsyncTask['status'] => {
 const applicationStatusLabel = (status?: string) =>
   ({ approving: '审批中', executing: '执行中', completed: '已完成', failed: '失败', draft: '草稿' }[status || ''] || status || '—')
 
-const applicationStageLabel = (stage?: string) =>
-  ({ preparation: '样本表准备', validation: '样本表校验', approval: '审批发起', execution: '调用发起', collection: '结果回收' }[stage || ''] || stage || '—')
-
 const formatDateTime = (value?: string) => {
   if (!value) return ''
   const d = new Date(value)
@@ -624,6 +581,10 @@ const buildApprovalView = (
     { title: '邮件外发', role: '系统', assignee: '系统自动处理', status: service.status === 'completed' ? '完成' : '待审批', time: '', comment: '' },
   ]
   const defaultPath = backid ? `/data/external_backtrack/${backid}/` : '/data/external_backtrack/'
+  const allExternalNames = Array.from(new Set(samples.flatMap((s) => (
+    s.externalData?.length ? s.externalData : externalData.map((e) => e.name)
+  )))).filter(Boolean)
+  const totalValidRows = samples.reduce((n, s) => n + Number(s.rows || 0), 0)
   const defaultEmail = {
     contacts: [] as string[],
     cc: 'pd-risk@pd.com',
@@ -632,6 +593,9 @@ const buildApprovalView = (
     body: [
       '您好，',
       `本次外数离线回溯外发文件已保存至整体路径：${defaultPath}`,
+      '',
+      `关联外数：${allExternalNames.join('、') || '—'}`,
+      `样本数：${samples.length} 个；外发有效样本量合计：${totalValidRows.toLocaleString()} 条`,
       '',
       ...samples.map((s) => `样本数据 ${s.name || '样本文件'}：外发有效样本量 ${Number(s.rows || 0).toLocaleString()} 条，关联外数 ${(s.externalData || externalData.map((e) => e.name)).join('、')}。`),
       '',
@@ -818,6 +782,19 @@ const relatedBacktrackTasks = computed<TaskRecord[]>(() => {
   return tasks.value.filter((t) => t.backid === backid && t.taskId !== detailTask.value?.taskId)
 })
 
+const applicationSampleCount = computed(() => {
+  const app = detailTask.value?.application
+  return Number(app?.sampleSummary?.count ?? app?.samples?.length ?? 0)
+})
+
+const totalValidSampleRows = computed(() => {
+  const approvalSamples = detailTask.value?.application?.approval?.samples
+  if (approvalSamples?.length) {
+    return approvalSamples.reduce((n, s) => n + Number(s.validRows || 0), 0)
+  }
+  return Number(detailTask.value?.application?.sampleSummary?.rows ?? 0)
+})
+
 /** 费用快参考：折扣与测试实际单价按任务 + 样本 + 外数独立保存 */
 type FeeRowView = ApprovalFee & { key: string; validRows: number; override: { discount: number; actualPrice?: number } }
 const feeOverrides = reactive<Record<string, { discount: number; actualPrice?: number }>>({})
@@ -905,12 +882,17 @@ const initApprovalDraft = (record: TaskRecord) => {
 /** 根据当前样本、外数和整体路径重新生成正文，保证包含外数、有效样本量与路径 */
 const regenerateEmailBody = () => {
   const draft = approvalDraft.value
-  const approval = detailTask.value?.application?.approval
+  const samples = detailTask.value?.application?.approval?.samples || []
+  const allExternalNames = Array.from(new Set(samples.flatMap((s) => splitExternalNames(s.externalData))))
+  const totalValidRows = samples.reduce((n, s) => n + Number(s.validRows || 0), 0)
   draft.body = [
     '您好，',
     `本次外数离线回溯外发文件已保存至整体路径：${draft.path || '—'}`,
     '',
-    ...(approval?.samples || []).map((s) => `样本数据 ${s.name}：外发有效样本量 ${Number(s.validRows || 0).toLocaleString()} 条，关联外数 ${s.externalData}。`),
+    `关联外数：${allExternalNames.join('、') || '—'}`,
+    `样本数：${samples.length} 个；外发有效样本量合计：${totalValidRows.toLocaleString()} 条`,
+    '',
+    ...samples.map((s) => `样本数据 ${s.name}：外发有效样本量 ${Number(s.validRows || 0).toLocaleString()} 条，关联外数 ${s.externalData}。`),
     '',
     '请按上述外数与有效样本量进行回溯处理。',
   ].join('\n')

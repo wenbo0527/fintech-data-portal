@@ -4,7 +4,7 @@
  * 任务: TASK-20260713-5F3F9CB4 (dmt-app 数据要素上下架 mock)
  * 实施: data_community_dev · 2026-07-13 11:30 CST
  *
- * 用途: metric-management 上下架聚合数据
+ * 用途: metric-management 上下架聚合数据（Demo 静态快照，非表资产权威源）
  * 字段规范: metricName / metricCode / category / owner /
  *           registerTime / status / onShelfTime / offShelfTime /
  *           publisher / description

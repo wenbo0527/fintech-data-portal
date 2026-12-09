@@ -9,6 +9,7 @@
  *
  * 不依赖任何外部模块,纯数据 + 工具函数
  */
+import { UnifiedMetricStore } from './unified-metric-store'
 
 // ───────────────────────────── 1. 指标集(metrics) ─────────────────────────────
 export interface MetricItem {
@@ -26,7 +27,7 @@ export interface MetricItem {
   description?: string
 }
 
-export const METRICS: MetricItem[] = [
+const LEGACY_METRICS: MetricItem[] = [
   // ── 用户域 ──
   { code: 'M001', name: 'DAU', layer: 'L1', type: 'atomic', owner: '王运营', formula: 'COUNT(DISTINCT user_id) WHERE 活跃=true', category: '用户域', domain: '用户域', unit: '人', updateFrequency: 'daily', tags: ['北极星'], description: '日活跃用户数' },
   { code: 'M002', name: 'MAU', layer: 'L1', type: 'atomic', owner: '王运营', formula: 'COUNT(DISTINCT user_id) WHERE 30天内活跃', category: '用户域', domain: '用户域', unit: '人', updateFrequency: 'daily', description: '月活跃用户数' },
@@ -55,6 +56,10 @@ export const METRICS: MetricItem[] = [
   { code: 'M032', name: '券核销率', layer: 'L2', type: 'derived', owner: '陈营销', formula: '核销张数 / 发放张数', category: '营销域', domain: '营销域', unit: '%', updateFrequency: 'daily' },
   { code: 'M033', name: '触达成本', layer: 'L1', type: 'atomic', owner: '陈营销', formula: 'SUM(投放成本) / SUM(触达人数)', category: '营销域', domain: '营销域', unit: '元/人', updateFrequency: 'daily' }
 ]
+
+/** 指标统一事实源的消费侧投影；LEGACY_METRICS 仅保留兼容导出 */
+export const METRICS: MetricItem[] = UnifiedMetricStore.toDatasetMetrics()
+export { LEGACY_METRICS }
 
 // ───────────────────────────── 2. 特征集(variables) ─────────────────────────────
 export interface VariableItem {
@@ -220,7 +225,7 @@ function byName<T extends { name: string }>(list: T[], name: string): T | undefi
 }
 function filterByKeyword<T extends Record<string, any>>(list: T[], keyword: string, fields: (keyof T)[]): T[] {
   const k = (keyword || '').trim().toLowerCase()
-  if (!k) return list
+  if (!k) {return list}
   return list.filter(item => fields.some(f => {
     const v = item[f]
     return typeof v === 'string' && v.toLowerCase().includes(k)

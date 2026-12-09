@@ -1,0 +1,213 @@
+[
+  {
+    "name": "acknowledge_alert",
+    "description": "确认监控告警，需二次确认并写入操作审计。\n\n何时使用：值班人员明确要求确认某条告警时使用，需 confirmed=true。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "参数 id"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "apply_data_permission",
+    "description": "发起表级数据权限申请，默认 dry_run，需审批后生效。\n\n何时使用：员工明确要求申请某张表或字段的访问权限时使用；只生成申请单，不直接授权。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "参数 assetId"
+        },
+        "reason": {
+          "type": "string",
+          "description": "参数 reason"
+        }
+      },
+      "required": [
+        "assetId",
+        "reason"
+      ]
+    }
+  },
+  {
+    "name": "approve_asset_online",
+    "description": "数据管理员审核「审核中」的资产：通过则上线，驳回需填写至少 5 字原因。默认 dryRun 仅预览，关闭 dryRun 必须 confirmed=true。\n\n何时使用：数据管理员明确要求通过或驳回某上线申请时使用；AI 不得自行决定审核结果，必须 human-in-the-loop。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "参数 assetId"
+        },
+        "decision": {
+          "type": "string",
+          "description": "参数 decision"
+        }
+      },
+      "required": [
+        "assetId",
+        "decision"
+      ]
+    }
+  },
+  {
+    "name": "check_asset_readiness",
+    "description": "按资产 ID 执行上线前五项检查（元数据完整性/血缘可追溯/质量基线≥60/权限策略/字段分级），返回硬性与软性结果。只检查不变更状态。\n\n何时使用：员工问某资产是否可上线、上线前要补什么、质量是否达标时使用；不会改变资产状态。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "参数 assetId"
+        }
+      },
+      "required": [
+        "assetId"
+      ]
+    }
+  },
+  {
+    "name": "get_lineage",
+    "description": "按表或字段查询上下游血缘链路，支持多度展开与递归影响分析；数据来自 lineage-server 的表级/字段级血缘仓库。\n\n何时使用：员工询问某张表/某个字段的上游来源、下游去向、影响范围、加工逻辑时使用；需要看表结构/口径时用 get_table_metadata。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string",
+          "description": "参数 asset"
+        },
+        "direction": {
+          "type": "string",
+          "description": "参数 direction"
+        },
+        "depth": {
+          "type": "string",
+          "description": "参数 depth"
+        }
+      },
+      "required": [
+        "asset",
+        "direction",
+        "depth"
+      ]
+    }
+  },
+  {
+    "name": "get_metric_definition",
+    "description": "按指标 code 返回指标定义、口径与别名，数据来自 semantic-contract。\n\n何时使用：员工询问指标口径、定义、别名或计算规则时使用；需要指标数值时改用 query_metrics。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "参数 code"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_table_metadata",
+    "description": "按表名返回字段清单、业务/开发口径、负责人、分级、质量分、上下架状态与血缘上下游摘要，数据来自 table-catalog-store。\n\n何时使用：员工询问某张表的字段、口径、负责人、敏感级别、质量分、是否上线时使用；需要字段级血缘时用 get_lineage。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "参数 table"
+        }
+      },
+      "required": [
+        "table"
+      ]
+    }
+  },
+  {
+    "name": "offline_asset",
+    "description": "将已上线资产下线到「已下线」状态。自动检查下游在线资产与在线服务，有引用必须 force=true 二次确认。默认 dryRun 仅预览，关闭 dryRun 必须 confirmed=true。\n\n何时使用：员工明确要求下架/停用某资产时使用；下线前应先看影响面，确认无下游引用或已获授权。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "参数 assetId"
+        },
+        "force": {
+          "type": "string",
+          "description": "参数 force"
+        }
+      },
+      "required": [
+        "assetId",
+        "force"
+      ]
+    }
+  },
+  {
+    "name": "query_metrics",
+    "description": "按维度与时间范围查询指标值，执行前需确认查询范围。\n\n何时使用：员工要查看指标数值、趋势、按维度拆解时使用；默认 dry_run 仅预览查询范围。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "codes": {
+          "type": "string",
+          "description": "参数 codes"
+        },
+        "timeRange": {
+          "type": "string",
+          "description": "参数 timeRange"
+        }
+      },
+      "required": [
+        "codes",
+        "timeRange"
+      ]
+    }
+  },
+  {
+    "name": "request_asset_online",
+    "description": "在上线预检通过后把资产从「未上线」提交到「审核中」，生成预检快照。默认 dryRun 仅预览，关闭 dryRun 必须 confirmed=true。\n\n何时使用：员工明确要求提交某资产上线审核时使用；提交前应先调用 check_asset_readiness 确认可上线。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "参数 assetId"
+        }
+      },
+      "required": [
+        "assetId"
+      ]
+    }
+  },
+  {
+    "name": "search_assets",
+    "description": "按关键词与类型检索资产目录中的表、指标、外数与 API。\n\n何时使用：员工想找某类数据资产、只记得关键词、需要定位表或指标时使用。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "参数 query"
+        },
+        "type": {
+          "type": "string",
+          "description": "参数 type"
+        }
+      },
+      "required": [
+        "query",
+        "type"
+      ]
+    }
+  }
+]

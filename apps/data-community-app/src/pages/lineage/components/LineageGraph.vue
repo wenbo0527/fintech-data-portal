@@ -81,11 +81,11 @@ import { IconRefresh, IconFullscreen, IconLaunch, IconZoomIn, IconZoomOut, IconE
 import { Message } from '@arco-design/web-vue'
 import {
   toGraphData,
-  dataLineageConfig,
   createNodeData as createMockNodeData,
   getDbName,
   getOwner
 } from '@/mock-dca/shared/lineage-data'
+import { getUnifiedLineageConfig } from '@/mock-dca/shared/lineage-view-store'
 
 const props = defineProps({
   tableName: {
@@ -105,6 +105,8 @@ const props = defineProps({
     default: false
   }
 })
+
+const lineageConfig = computed(() => getUnifiedLineageConfig())
 
 const canvasContainer = ref(null)
 const graphContainer = ref(null)
@@ -155,7 +157,7 @@ const convertEdges = (edges) => {
 }
 
 // 统计某张表在指定方向上的直接关联表数量（用于展开按钮数量预告）
-const countRelations = (tbl, direction) => dataLineageConfig.filter(l =>
+const countRelations = (tbl, direction) => lineageConfig.value.filter(l =>
   direction === 'upstream' ? l.targetTable === tbl : l.sourceTable === tbl
 ).length
 
@@ -168,8 +170,8 @@ const generateNodes = (sourceId, direction) => {
   const newNodes = []
   const newEdges = []
 
-  // 从 dataLineageConfig 查找上下游表
-  const relatedTables = dataLineageConfig
+  // 从 lineageConfig.value 查找上下游表
+  const relatedTables = lineageConfig.value
     .filter(l => direction === 'upstream' ? l.targetTable === tableName : l.sourceTable === tableName)
     .map(l => direction === 'upstream' ? l.sourceTable : l.targetTable)
 
@@ -179,8 +181,8 @@ const generateNodes = (sourceId, direction) => {
     if (graphData.value.nodes.some(n => n.id === nodeId || (n.data && n.data.label === tbl))) {return}
 
     const lineage = direction === 'upstream'
-      ? dataLineageConfig.find(l => l.sourceTable === tbl && l.targetTable === tableName)
-      : dataLineageConfig.find(l => l.sourceTable === tableName && l.targetTable === tbl)
+      ? lineageConfig.value.find(l => l.sourceTable === tbl && l.targetTable === tableName)
+      : lineageConfig.value.find(l => l.sourceTable === tableName && l.targetTable === tbl)
 
     const nodeData = createMockNodeData(
       nodeId, tbl, direction,
@@ -368,7 +370,7 @@ provide('navigateToDetail', navigateToDetail)
 
 // 初始化数据（使用结构化 mock 数据，替代 Math.random）
 const initData = () => {
-  const raw = toGraphData(dataLineageConfig, props.tableName, true, true)
+  const raw = toGraphData(lineageConfig.value, props.tableName, true, true)
 
   // 补充直接上下游数量（用于展开按钮数量预告与源头/末端提示）
   raw.nodes.forEach(n => {

@@ -1,20 +1,23 @@
 <template>
-  <!-- @prd: data-standard -->
   <div class="data-standard-page">
-    <div class="page-header">
-      <h1>数据标准</h1>
-    </div>
-    <div class="page-content">
-      <p>数据标准管理首页</p>
-    </div>
+    <a-spin v-if="redirecting" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+
+const router = useRouter()
+const redirecting = ref(true)
+
+onMounted(() => {
+  router.replace('/management/data-standard/standards')
+})
 </script>
 
 <style scoped>
-.data-standard-page { padding: 20px; }
-.page-header h1 { font-size: 24px; color: #333; }
-.page-content { margin-top: 20px; }
+.data-standard-page {
+  min-height: 200px;
+}
 </style>

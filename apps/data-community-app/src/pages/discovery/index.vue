@@ -330,6 +330,7 @@ import {
 
 import MissingTicketModal from '@/components-dca/common/MissingTicketModal.vue'
 import { useMissingTicket } from '@/composables/useMissingTicket'
+import { ROUTE_TABLE } from '@/composables/useCrossNav'
 
 const { showMissingTicketModal, ticketContext, showMissingTicket, handleMissingTicketConfirm } = useMissingTicket()
 const router = useRouter()
@@ -485,14 +486,17 @@ const dataElements = ref([
   { name: '核心指标', count: 48, description: '北极星/业务结果指标', iconKey: 'bar-chart', path: 'discovery/unified-metrics' }
 ])
 
-// ========== 数据治理(6 块,补全 mock)==========
+// ========== 数据治理入口 ==========
+// 与「数据管理」菜单口径同步：发现侧只做消费入口，治理动作统一回管理域。
 const dataGovernance = ref([
-  { name: '元数据管理', count: 1283, description: '表/字段/血缘', iconKey: 'storage', path: 'management/metadata/modeling' },
-  { name: '数据标准', count: 256, description: '国标/行标/企标', iconKey: 'book', path: 'management/data-standard/standards' },
-  { name: '数据质量', count: 89, description: '完整度/准确度/及时性', iconKey: 'safe', path: 'discovery/asset-catalog' },
-  { name: '数据安全', count: 47, description: '分级/脱敏/权限', iconKey: 'safe', path: 'management/permission/data-permission/apply' },
-  { name: '业务概念', count: 178, description: '业务术语/口径', iconKey: 'link', path: 'management/business-concept' },
-  { name: '资产标签', count: 312, description: '资产分类/标签', iconKey: 'tags', path: 'management/asset-management/asset-tags' }
+  { name: '元数据管理', count: 1283, description: '表/字段/血缘', iconKey: 'storage', path: ROUTE_TABLE['management:metadata-modeling'] },
+  { name: '数据标准', count: 256, description: '国标/行标/企标', iconKey: 'book', path: ROUTE_TABLE['management:data-standard'] },
+  { name: '分级分类', count: 128, description: '敏感级别/四级目录', iconKey: 'safe', path: ROUTE_TABLE['management:data-classify'] },
+  { name: '业务概念', count: 178, description: '业务域/实体/图谱', iconKey: 'link', path: ROUTE_TABLE['management:business-concept'] },
+  { name: '数据质量', count: 89, description: '完整度/准确度/及时性', iconKey: 'safe', path: ROUTE_TABLE['management:quality-dashboard'] },
+  { name: '表生命周期', count: 64, description: '未上线/审核/上下架', iconKey: 'storage', path: ROUTE_TABLE['management:lifecycle'] },
+  { name: '数据安全', count: 47, description: '分级/脱敏/权限', iconKey: 'safe', path: ROUTE_TABLE['management:data-permission-apply'] },
+  { name: '资产标签', count: 312, description: '资产分类/标签', iconKey: 'tags', path: ROUTE_TABLE['management:asset-tags'] }
 ])
 
 // 图标 key → 组件 映射(用 markRaw 防止被 reactive 包装)

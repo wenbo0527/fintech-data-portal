@@ -31,7 +31,16 @@ import { ref } from 'vue'
 /* ══════════════════════ 类型定义 ══════════════════════ */
 
 /** 标准状态(需求文档未细化审批流,只保留三态;变更审批流程属后续迭代) */
-export type StandardStatus = 'draft' | 'effective' | 'obsolete'
+export type StandardStatus = 'draft' | 'reviewing' | 'effective' | 'obsolete'
+
+/** 标准生命周期流转记录（Demo 持久化） */
+export interface StandardStatusEvent {
+  ts: string
+  from: StandardStatus
+  to: StandardStatus
+  actor: string
+  comment?: string
+}
 
 /** 数据标准(R01) */
 export interface Standard {
@@ -170,18 +179,27 @@ export interface StandardWord {
 /* ══════════════════════ 派生常量 ══════════════════════ */
 
 /** 标准状态枚举 */
-export const STANDARD_STATUS_LIST: StandardStatus[] = ['draft', 'effective', 'obsolete']
+export const STANDARD_STATUS_LIST: StandardStatus[] = ['draft', 'reviewing', 'effective', 'obsolete']
 /** 标准状态中文名 */
 export const STANDARD_STATUS_LABEL: Record<StandardStatus, string> = {
   draft: '草稿',
+  reviewing: '评审中',
   effective: '生效',
   obsolete: '已废止'
 }
 /** 标准状态标签色 */
 export const STANDARD_STATUS_COLOR: Record<StandardStatus, string> = {
   draft: 'orange',
+  reviewing: 'blue',
   effective: 'green',
   obsolete: 'gray'
+}
+/** 允许的生命周期流转 */
+export const STANDARD_STATUS_FLOW: Record<StandardStatus, StandardStatus[]> = {
+  draft: ['reviewing'],
+  reviewing: ['effective', 'draft'],
+  effective: ['obsolete'],
+  obsolete: ['draft']
 }
 /** 数据分级枚举(由 mock 数据派生,避免与实际数据脱节) */
 export const DATA_LEVEL_LIST = ['核心', '重要', '一般', '公开'] as const
@@ -486,8 +504,37 @@ const INITIAL_WORDS: StandardWord[] = [
 ]
 
 /* ══════════════════════ 全局响应式状态 ══════════════════════ */
+const STANDARD_STORAGE_KEY = 'dca-standards-v1'
+const STANDARD_HISTORY_KEY = 'dca-standard-history-v1'
+
+function loadStandards(): Standard[] {
+  try {
+    const raw = localStorage.getItem(STANDARD_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed) && parsed.length && parsed.every(s => s && typeof s.code === 'string')) {return parsed}
+  } catch { /* 降级为种子数据 */ }
+  return INITIAL_STANDARDS.map(s => ({ ...s }))
+}
+
+function loadStatusHistory(): Record<string, StandardStatusEvent[]> {
+  try {
+    const raw = localStorage.getItem(STANDARD_HISTORY_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (parsed && typeof parsed === 'object') {return parsed}
+  } catch { /* 降级为空历史 */ }
+  return {}
+}
+
+function persistStandards() {
+  try {
+    localStorage.setItem(STANDARD_STORAGE_KEY, JSON.stringify(_standards.value))
+    localStorage.setItem(STANDARD_HISTORY_KEY, JSON.stringify(_statusHistory.value))
+  } catch { /* 无痕模式降级为仅内存 */ }
+}
+
 // 用模块级 ref 模拟后端状态,组件订阅即实时刷新
-const _standards = ref<Standard[]>(INITIAL_STANDARDS.map(s => ({ ...s })))
+const _standards = ref<Standard[]>(loadStandards())
+const _statusHistory = ref<Record<string, StandardStatusEvent[]>>(loadStatusHistory())
 const _domains = ref<StandardDomain[]>(INITIAL_DOMAINS.map(d => ({ ...d })))
 const _codeRows = ref<StdCodeRow[]>(INITIAL_CODE_ROWS.map(r => ({ ...r })))
 const _words = ref<StandardWord[]>(INITIAL_WORDS.map(w => ({ ...w })))
@@ -507,6 +554,41 @@ export const StandardStore = {
   /** U2 全量覆盖:上传校验通过后整体替换,未出现在文件中的旧记录不再保留 */
   replaceAllStandards(list: Standard[]) {
     _standards.value = list
+    persistStandards()
+  },
+  /** 生命周期状态变更（Demo 校验流转规则并记录历史） */
+  changeStatus(code: string, to: StandardStatus, actor = '数据治理者'): { ok: boolean, message: string } {
+    const standard = _standards.value.find(s => s.code === code || s.standardNo === code)
+    if (!standard) {return { ok: false, message: '标准不存在' }}
+    const from = standard.status
+    if (from === to) {return { ok: false, message: '状态未变化' }}
+    if (!STANDARD_STATUS_FLOW[from].includes(to)) {
+      return { ok: false, message: `不允许从「${STANDARD_STATUS_LABEL[from]}」流转到「${STANDARD_STATUS_LABEL[to]}」` }
+    }
+    standard.status = to
+    standard.updateTime = new Date().toLocaleString('zh-CN', { hour12: false })
+    if (to === 'effective') {standard.effectiveDate = standard.updateTime.slice(0, 10)}
+    const key = standard.code || standard.standardNo
+    _statusHistory.value = {
+      ..._statusHistory.value,
+      [key]: [
+        { ts: standard.updateTime, from, to, actor },
+        ...(_statusHistory.value[key] || [])
+      ]
+    }
+    persistStandards()
+    return { ok: true, message: `已将「${standard.cnName}」置为${STANDARD_STATUS_LABEL[to]}` }
+  },
+  /** 查询标准生命周期历史 */
+  getStatusHistory(code: string): StandardStatusEvent[] {
+    return _statusHistory.value[code] || []
+  },
+  /** 生命周期状态汇总 */
+  lifecycleStats(): Record<StandardStatus, number> {
+    return STANDARD_STATUS_LIST.reduce((acc, status) => {
+      acc[status] = _standards.value.filter(s => s.status === status).length
+      return acc
+    }, {} as Record<StandardStatus, number>)
   }
 }
 

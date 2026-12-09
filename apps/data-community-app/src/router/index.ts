@@ -279,29 +279,30 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../pages/management/notifications/categories.vue'),
         meta: { title: '通知分类' }
       },
+      // 业务概念四入口融合为同一工作台；保留原路由名与路径以兼容菜单、深链与测试。
       {
         path: 'management/business-concept',
         name: 'business-concept',
         component: () => import('../pages/management/business-concept/index.vue'),
-        meta: { title: '业务概念' }
+        meta: { title: '业务概念', tab: 'overview' }
       },
       {
         path: 'management/business-domain',
         name: 'business-domain',
-        component: () => import('../pages/management/business-concept/BusinessDomainList.vue'),
-        meta: { title: '业务域管理' }
+        component: () => import('../pages/management/business-concept/index.vue'),
+        meta: { title: '业务域管理', tab: 'domain' }
       },
       {
         path: 'management/business-entity',
         name: 'business-entity',
-        component: () => import('../pages/management/business-concept/BusinessEntityList.vue'),
-        meta: { title: '业务实体管理' }
+        component: () => import('../pages/management/business-concept/index.vue'),
+        meta: { title: '业务实体管理', tab: 'entity' }
       },
       {
         path: 'management/business-graph',
         name: 'business-graph',
-        component: () => import('../pages/management/business-concept/BusinessRelationGraph.vue'),
-        meta: { title: '业务图谱' }
+        component: () => import('../pages/management/business-concept/index.vue'),
+        meta: { title: '业务图谱', tab: 'graph' }
       },
       {
         path: 'management/data-standard',
@@ -339,6 +340,12 @@ const routes: RouteRecordRaw[] = [
         name: 'quality-task-list',
         component: () => import('../pages/management/data-quality/task-list/index.vue'),
         meta: { title: '校验任务管理' }
+      },
+      {
+        path: 'management/data-quality/rules',
+        name: 'quality-rule-library',
+        component: () => import('../pages/management/data-quality/rule-library/index.vue'),
+        meta: { title: '质量规则库' }
       },
       {
         path: 'management/data-quality/tasks/create',
@@ -442,6 +449,27 @@ const routes: RouteRecordRaw[] = [
         name: 'classify-api-docs',
         component: () => import('../pages/management/metadata/classify-api-docs.vue'),
         meta: { title: '分级分类 API 文档' }
+      },
+      // MCP 能力体系建设蓝图（方案可视化，Demo）
+      {
+        path: 'management/mcp/blueprint',
+        name: 'mcp-blueprint',
+        component: () => import('../pages/management/mcp/index.vue'),
+        meta: { title: 'MCP 能力体系建设蓝图' }
+      },
+      // 知识维护（独立知识层：条目版本化 / 审核流 / 反哺 / 召回，Demo 内存态）
+      {
+        path: 'management/knowledge',
+        name: 'knowledge-maintain',
+        component: () => import('../pages/management/knowledge/index.vue'),
+        meta: { title: '知识维护' }
+      },
+      // 技能维护（Skill over MCP：任务剧本编排 / 交叉校验 / 执行计划，Demo 内存态）
+      {
+        path: 'management/skills',
+        name: 'skill-maintain',
+        component: () => import('../pages/management/skills/index.vue'),
+        meta: { title: '技能维护' }
       },
       {
         path: 'management/metadata/classify-matrix',

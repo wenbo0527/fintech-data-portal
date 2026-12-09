@@ -1,8 +1,8 @@
 <template>
   <div class="dm-admin">
     <a-alert type="warning" class="dm-admin-note">
-      这里可维护<b>实体</b>与<b>关系</b>，改动只作用于本 Demo（存 localStorage，刷新保留），并同步到「关系图下钻」与「结果对照」。
-      正式系统的维护入口是 <code>管理 / 业务概念 / 关系图</code>，目前尚未接线，可按本页逻辑补齐。
+      这里可维护<b>实体</b>与<b>关系</b>，改动存入统一仓库（localStorage 持久化，刷新保留），并同步到「关系图下钻」「结果对照」与正式「业务图谱」页。
+      正式维护入口为 <code>管理 / 业务概念 / 业务图谱</code>（/management/business-graph），与本页共用同一事实源。
     </a-alert>
 
     <div class="dm-admin-bar">

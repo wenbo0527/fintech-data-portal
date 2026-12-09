@@ -9,7 +9,7 @@
 
     <a-card :bordered="false" class="filter-card">
       <a-row :gutter="16">
-        <a-col :span="8">
+        <a-col :span="6">
           <a-input v-model="keyword" placeholder="搜索表名 / 字段名 / 中文名" allow-clear size="large">
             <template #prefix><icon-search /></template>
           </a-input>
@@ -26,10 +26,18 @@
             <a-option value="unmodeled">未建模</a-option>
           </a-select>
         </a-col>
-        <a-col :span="6">
+        <a-col :span="5">
+          <a-select v-model="filterConcept" placeholder="关联业务概念" allow-clear size="large">
+            <a-option v-for="c in concepts" :key="c.code" :value="c.code">{{ c.name }}</a-option>
+          </a-select>
+        </a-col>
+        <a-col :span="3">
           <a-button type="primary" @click="resetFilters">重置</a-button>
         </a-col>
       </a-row>
+      <a-alert v-if="fromRelation" type="info" :show-icon="false" style="margin-top: 12px">
+        <template #title>已按实体关系图带入的条件筛选：{{ fromRelationLabel }}</template>
+      </a-alert>
       <div class="result-meta">
         共 <b>{{ filteredFields.length }}</b> 个字段 · 已建模 <b>{{ modeledCount }}</b> · 部分建模 <b>{{ partialCount }}</b> · 未建模 <b>{{ unmodeledCount }}</b>
       </div>
@@ -85,10 +93,7 @@
           </a-descriptions-item>
           <a-descriptions-item label="敏感级别">
             <a-select v-model="currentField.sensitivity" placeholder="敏感级别">
-              <a-option value="public">公开</a-option>
-              <a-option value="internal">内部</a-option>
-              <a-option value="confidential">机密</a-option>
-              <a-option value="restricted">受限</a-option>
+              <a-option v-for="opt in SENSITIVITY_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</a-option>
             </a-select>
           </a-descriptions-item>
           <a-descriptions-item label="Owner">
@@ -113,19 +118,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
-import { MetadataStore } from '@/mock-shared/metadata-store'
+import {
+  SENSITIVITY_OPTIONS, listModelingFields, updateModelingField,
+  type ModelingFieldPatch
+} from '@/mock-shared/metadata-field-adapter'
 import { BusinessConceptStore } from '@/mock-shared/business-concept-store'
 import { StandardStore } from '@/mock-shared/standard-store'
 
+const route = useRoute()
 const router = useRouter()
 
 const fields = ref<any[]>([])
 const keyword = ref('')
 const filterTable = ref<string | undefined>(undefined)
 const filterStatus = ref<string | undefined>(undefined)
+const filterConcept = ref<string | undefined>(undefined)
+const queryTables = ref<string[]>([])
+const fromRelation = ref(false)
 
 const concepts = ref<any[]>([])
 const standards = ref<any[]>([])
@@ -134,28 +146,46 @@ const detailVisible = ref(false)
 const currentField = ref<any>(null)
 
 onMounted(() => {
-  // 从 metadata-store 提取字段
-  const tables = MetadataStore.getTables()
-  fields.value = tables.flatMap(t => (t.fields || []).map((f: any) => ({
-    ...f,
-    fullPath: `${t.name}.${f.name}`,
-    tableName: t.name,
-    chineseName: f.chineseName || f.name,
-    businessMeaning: f.description || '',
-    owner: f.owner || t.owner,
-    sensitivity: f.sensitivity || 'internal',
-    modeledLevel: f.modeledLevel || (f.description ? 80 : 30),
-    status: f.modeledLevel >= 80 ? 'modeled' : (f.modeledLevel >= 40 ? 'partial' : 'unmodeled'),
-    tags: f.tags || [],
-    conceptCode: f.conceptCode,
-    standardCode: f.standardCode
-  })))
-
+  fields.value = listModelingFields()
   concepts.value = BusinessConceptStore.getEntities()
   standards.value = StandardStore.getStandards()
+  applyQuery()
 })
 
+function firstQuery (value: unknown): string {
+  if (Array.isArray(value)) {return String(value[0] ?? '')}
+  return String(value ?? '')
+}
+
+function applyQuery () {
+  const qTable = firstQuery(route.query.table)
+  const qConcept = firstQuery(route.query.concept)
+  const qTables = firstQuery(route.query.tables)
+  filterTable.value = qTable || undefined
+  filterConcept.value = qConcept || undefined
+  queryTables.value = qTables ? qTables.split(',').filter(Boolean) : []
+  fromRelation.value = Boolean(qTable || qConcept || qTables)
+}
+
+watch([() => route.query.table, () => route.query.concept, () => route.query.tables], applyQuery)
+
 const tableOptions = computed(() => Array.from(new Set(fields.value.map(f => f.tableName))).sort())
+
+const effectiveTables = computed(() => {
+  if (queryTables.value.length) {return queryTables.value}
+  if (!filterConcept.value) {return []}
+  return BusinessConceptStore.getEntityRelatedTables(filterConcept.value).map(t => t.name)
+})
+
+const fromRelationLabel = computed(() => {
+  const parts: string[] = []
+  if (filterTable.value) {parts.push(`表 ${filterTable.value}`)}
+  if (filterConcept.value) {
+    const concept = concepts.value.find(c => c.code === filterConcept.value)
+    parts.push(`业务概念 ${concept?.name || filterConcept.value}`)
+  }
+  return parts.join(' · ')
+})
 
 const filteredFields = computed(() => {
   const k = keyword.value.trim().toLowerCase()
@@ -165,6 +195,9 @@ const filteredFields = computed(() => {
     }
     if (filterTable.value && f.tableName !== filterTable.value) return false
     if (filterStatus.value && f.status !== filterStatus.value) return false
+    if (effectiveTables.value.length && !effectiveTables.value.includes(f.tableName)) {
+      return false
+    }
     return true
   })
 })
@@ -199,14 +232,41 @@ function resetFilters() {
   keyword.value = ''
   filterTable.value = undefined
   filterStatus.value = undefined
+  filterConcept.value = undefined
+  queryTables.value = []
+  fromRelation.value = false
 }
 function openField(f: any) {
   currentField.value = { ...f }
   detailVisible.value = true
 }
 function saveField() {
-  // 模拟保存
-  Message.success('保存成功')
+  const current = currentField.value
+  if (!current) {return}
+  const patch: ModelingFieldPatch = {
+    chineseName: current.chineseName,
+    businessMeaning: current.businessMeaning,
+    conceptCode: current.conceptCode || null,
+    standardCode: current.standardCode || null,
+    sensitivity: current.sensitivity,
+    owner: current.owner,
+    tags: current.tags || []
+  }
+  const result = updateModelingField(current, patch)
+  if (!result.ok) {
+    Message.error(result.message)
+    return
+  }
+  if (result.approval) {
+    Message.warning(result.message)
+    detailVisible.value = false
+    return
+  }
+  const index = fields.value.findIndex(f => f.fullPath === current.fullPath)
+  if (index > -1) {
+    fields.value[index] = { ...fields.value[index], ...patch }
+  }
+  Message.success(result.message)
   detailVisible.value = false
 }
 const goWorkbench = () => router.push('workbench')

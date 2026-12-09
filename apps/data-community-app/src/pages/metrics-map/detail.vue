@@ -381,7 +381,8 @@ import {
   IconShareAlt
 } from '@arco-design/web-vue/es/icon'
 import { Message } from '@arco-design/web-vue'
-import { MetricType, type MetricItem } from '@/types-dca/metrics'
+import { MetricType } from '@/types-dca/metrics'
+import { UnifiedMetricStore } from '@/mock-shared/unified-metric-store'
 import MonacoEditor from '@/components/MonacoEditor.vue'
 
 // 路由
@@ -390,8 +391,8 @@ const router = useRouter()
 
 // 响应式数据
 const loading = ref(true)
-const metricDetail = ref<MetricItem | null>(null)
-const relatedMetrics = ref<MetricItem[]>([])
+const metricDetail = ref<any>(null)
+const relatedMetrics = ref<any[]>([])
 const shareVisible = ref(false)
 const activeTab = ref<'caliber' | 'query' | 'history'>('caliber')
 const showShareModal = ref(false)
@@ -483,7 +484,8 @@ const goBack = () => {
 
 // SQL展开/收起功能
 const toggleSqlExpand = (sqlType: string) => {
-  sqlExpanded.value[sqlType] = !sqlExpanded.value[sqlType]
+  const key = sqlType as keyof typeof sqlExpanded.value
+  sqlExpanded.value[key] = !sqlExpanded.value[key]
 }
 
 // SQL复制功能
@@ -655,8 +657,13 @@ WHERE data_dt = \${date}
       }
     ]
     
-    // 根据路由参数获取对应的指标数据
-    const currentMetric = mockMetrics.find(m => m.id === route.params.id) ?? mockMetrics[0]
+    // 优先取统一指标事实源，兼容旧 id/code 深链；静态数组仅作兜底
+    const key = String(route.params.id || '')
+    const unified = UnifiedMetricStore.byId(key) || UnifiedMetricStore.byCodeOrAlias(key)
+    const legacyMetrics = UnifiedMetricStore.toLegacyApiMetrics()
+    const currentMetric = (unified && legacyMetrics.find(m => m.id === unified.id)) ||
+      legacyMetrics.find(m => m.id === key || m.code === key) ||
+      (mockMetrics.find(m => m.id === route.params.id) ?? mockMetrics[0])
     if (!currentMetric) {
       Message.error('未找到指标数据')
       return
@@ -714,45 +721,13 @@ const fetchRelatedMetrics = async () => {
   try {
     if (!metricDetail.value) {return}
     
-    // 模拟获取相关指标（同分类或同业务域）
-    const mockMetrics = [
-      {
-        id: '4',
-        type: 'business_core' as MetricType,
-        name: '月活跃用户数',
-        category: '用户指标',
-        businessDomain: '留存域',
-        businessDefinition: '月活跃用户数',
-        owner: '张三',
-        code: 'USER_003'
-      },
-      {
-        id: '5',
-        type: 'business_core' as MetricType,
-        name: '用户留存率',
-        category: '用户指标',
-        businessDomain: '留存域',
-        businessDefinition: '用户留存率',
-        owner: '李四',
-        code: 'USER_004'
-      },
-      {
-        id: '6',
-        type: 'regulatory' as MetricType,
-        name: '风险资产比率',
-        category: '风险指标',
-        businessDomain: '风险管理',
-        businessDefinition: '风险资产比率',
-        owner: '王五',
-        code: 'RISK_001'
-      }
-    ]
-    
-    // 过滤相关指标
-    relatedMetrics.value = mockMetrics
-      .filter(item => item.id !== metricDetail.value?.id && 
-                     (item.category === metricDetail.value?.category || 
+    // 过滤相关指标：优先用统一事实源，静态数组仅作兜底
+    const legacyMetrics = UnifiedMetricStore.toLegacyApiMetrics()
+    relatedMetrics.value = legacyMetrics
+      .filter(item => item.id !== metricDetail.value?.id &&
+                     (item.category === metricDetail.value?.category ||
                       item.businessDomain === metricDetail.value?.businessDomain))
+      .slice(0, 3)
       .slice(0, 3)
   } catch (error) {
 

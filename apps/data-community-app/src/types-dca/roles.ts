@@ -79,7 +79,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
     department: '数据团队',
     description: '元数据建模 / 标签开发 / 字段打标',
     shortcuts: ['asset-catalog', 'metadata-modeling', 'data-standard', 'business-concept', 'asset-tags', 'favorites'],
-    defaultLanding: '/management/metadata/modeling',
+    defaultLanding: '/management/metadata?tab=entity',
     allowedRoutes: ['*'],
     color: '#165dff',
     avatar: '🧑‍💻'

@@ -444,6 +444,26 @@ export const persistRecordsMock: PersistRecord[] = [
     storageInfo: { tempTable: 'tmp_ext_retro_raw', hiveTables: ['dw_ods.ods_ext_shgj_retro_std'], partitionField: 'datax', partitionValue: '2026-10-20', loadedRows: 38000, writeStrategy: '主键（cert_no + create_time）直接覆盖', tempTableCleanup: '进入下一步即清理 / 定时 1 小时清理', uploadFileCleanup: '落库完成后 24 小时清理' },
     billing: { billingSubject: '贷中管理团队', billingType: '按条数', billingRows: 38000, billingFieldCount: 6, unitPrice: 0.5, estimatedAmount: 19000, billingStatus: '未计费' },
   },
+  {
+    // 演示：与离线回溯工单 BACK20261208001 关联的落库记录
+    backid: 'BACK20261208001',
+    baseInfo: { operator: '赵敏（风控数据组）', operateTime: '2026-12-08 11:05:18', status: 'Hive已落库' },
+    agencyInfo: { agencyId: 'AG-001', agencyCode: 'BH', agencyName: '百行征信有限公司', licenseNo: 'JC证-JXKP-2023-0001' },
+    fileInfo: { fileName: 'ws_table1+ws_table2.zip', acquireMode: 'SFTP拉取', fileSize: 268435456, fileRows: 1001000, encoding: 'UTF-8', delimiter: '逗号', encrypted: false, outboundTaskIds: ['OUT20261201'] },
+    mappingInfo: { product: '朴道小额反欺诈 / 京东盘古分 / 度小满定制分 / 学信网 / 字节17176', interfaceId: 'IF-0003等', productCode: '', mappingVersion: 'v1.0', stdFieldCount: 6, nonStdFieldCount: 2, nonStdFields: ['ext_score_v2', 'ext_tag_list'], inheritedFieldCount: 0, requiredCiphers: [{ std: 'cert_no', sourceField: 'cert_no', algorithm: 'SM3', digestLength: 64 }, { std: 'mobile', sourceField: 'mobile', algorithm: 'SM3', digestLength: 64 }] },
+    storageInfo: { tempTable: 'tmp_ext_retro_raw', hiveTables: ['dw_ods.ods_ext_retro_online_std', 'dw_ods.ods_ext_retro_batch_std'], partitionField: 'datax', partitionValue: '2026-12-08', loadedRows: 1001000, writeStrategy: '主键（cert_no + create_time）直接覆盖', tempTableCleanup: '进入下一步即清理 / 定时 1 小时清理', uploadFileCleanup: '落库完成后 24 小时清理' },
+    billing: { billingSubject: '风控策略组', billingType: '按条数', billingRows: 1001000, billingFieldCount: 8, unitPrice: 0.18, estimatedAmount: 180000, billingStatus: '未计费' },
+  },
+  {
+    // 演示：与已完成的离线回溯工单 BACK20261206002 关联的落库记录
+    backid: 'BACK20261206002',
+    baseInfo: { operator: '陈昊（模型算法组）', operateTime: '2026-12-07 11:10:05', status: 'Hive已落库' },
+    agencyInfo: { agencyId: 'AG-001', agencyCode: 'BH', agencyName: '百行征信有限公司', licenseNo: 'JC证-JXKP-2023-0001' },
+    fileInfo: { fileName: 'BH_RETRO_1206.csv', acquireMode: '手动上传', fileSize: 12582912, fileRows: 50000, encoding: 'UTF-8', delimiter: '逗号', encrypted: false, outboundTaskIds: ['OUT20261202'] },
+    mappingInfo: { product: '百行-信用评分标准版', interfaceId: 'IF-0002', productCode: '', mappingVersion: 'v1.0', stdFieldCount: 5, nonStdFieldCount: 1, nonStdFields: ['ext_score'], inheritedFieldCount: 0 },
+    storageInfo: { tempTable: 'tmp_ext_retro_raw', hiveTables: ['dw_ods.ods_ext_retro_batch_std'], partitionField: 'datax', partitionValue: '2026-12-06', loadedRows: 50000, writeStrategy: '主键（cert_no + create_time）直接覆盖', tempTableCleanup: '进入下一步即清理 / 定时 1 小时清理', uploadFileCleanup: '落库完成后 24 小时清理' },
+    billing: { billingSubject: '贷中管理团队', billingType: '按条数', billingRows: 50000, billingFieldCount: 6, unitPrice: 0.02, estimatedAmount: 1000, billingStatus: '未计费' },
+  },
 ]
 
 /**
@@ -642,6 +662,33 @@ export const asyncTasksMock: AsyncTask[] = [
       { time: '2026-10-21 09:00:18', stage: '取数比对', message: '正在比对入库行数与源文件行数…' },
     ],
     resumeContext: { ...RESUME_BASE_SHGJ, resumeStep: 3 },
+  },
+  {
+    taskId: 'TASK20261208001', taskType: '解析落库', backid: 'BACK20261208001', agencyName: '百行征信有限公司', fileName: 'ws_table1+ws_table2.zip',
+    createTime: '2026-12-08 10:58:00', status: '成功', finishTime: '2026-12-08 11:05:18', operator: '赵敏（风控数据组）',
+    fileFingerprint: 'ws_table1+ws_table2.zip@268435456', writeOperation: true, stuckThresholdMinutes: 120,
+    logs: [
+      { time: '2026-12-08 10:58:00', stage: '任务创建', message: '离线回溯落库任务已提交' },
+      { time: '2026-12-08 11:05:18', stage: '任务结束', message: '解析落库完成，共写入 1001000 行' },
+    ],
+  },
+  {
+    taskId: 'TASK20261208002', taskType: '行数验证', backid: 'BACK20261208001', agencyName: '百行征信有限公司', fileName: 'ws_table1+ws_table2.zip',
+    createTime: '2026-12-08 11:06:00', status: '执行中', finishTime: '', operator: '赵敏（风控数据组）',
+    fileFingerprint: 'ws_table1+ws_table2.zip@268435456', writeOperation: false, stuckThresholdMinutes: 30,
+    logs: [
+      { time: '2026-12-08 11:06:00', stage: '任务创建', message: '行数验证任务已提交，进入执行中' },
+      { time: '2026-12-08 11:06:30', stage: '取数比对', message: '正在比对入库行数与外发样本行数…' },
+    ],
+  },
+  {
+    taskId: 'TASK20261207001', taskType: '解析落库', backid: 'BACK20261206002', agencyName: '百行征信有限公司', fileName: 'BH_RETRO_1206.csv',
+    createTime: '2026-12-07 11:02:00', status: '成功', finishTime: '2026-12-07 11:10:05', operator: '陈昊（模型算法组）',
+    fileFingerprint: 'BH_RETRO_1206.csv@12582912', writeOperation: true, stuckThresholdMinutes: 120,
+    logs: [
+      { time: '2026-12-07 11:02:00', stage: '任务创建', message: '离线回溯落库任务已提交' },
+      { time: '2026-12-07 11:10:05', stage: '任务结束', message: '解析落库完成，共写入 50000 行' },
+    ],
   },
 ]
 

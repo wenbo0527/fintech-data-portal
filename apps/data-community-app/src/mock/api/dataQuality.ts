@@ -517,6 +517,10 @@ taskIdCounter = 8
 
 const instances: QualityInstance[] = []
 
+/** Demo 同步读取（供独立规则库种子使用，避免异步初始化） */
+export function listAllQualityTasksSync(): QualityTask[] { return tasks }
+export function listAllQualityInstancesSync(): QualityInstance[] { return instances }
+
 /**
  * 生成规则校验结果（挡板）：
  * 两端值仍随机，但指标文案与得分取自按维度写死的预置样例，保证演示稳定。

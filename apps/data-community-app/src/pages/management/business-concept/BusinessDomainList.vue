@@ -80,6 +80,12 @@
             <!-- 底部覆盖率信息 (额外补充，为了不丢失信息) -->
             <div class="card-footer-info">
               <span class="coverage-text" :title="domain.coverage">覆盖: {{ domain.coverage }}</span>
+              <span class="domain-links">
+                <a-button type="text" size="mini" @click.stop="openDomainEntities(domain)">
+                  {{ entityCount(domain.code) }} 个实体
+                </a-button>
+                <a-button type="text" size="mini" @click.stop="openDomainGraph(domain)">查看图谱</a-button>
+              </span>
             </div>
           </div>
         </a-card>
@@ -89,32 +95,49 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { 
   IconPlus, IconEye, IconEdit, IconUser, IconMore, IconDelete
 } from '@arco-design/web-vue/es/icon';
 import { Message } from '@arco-design/web-vue';
-import { BusinessConceptStore } from '@mock-shared/business-concept-store';
+import { useBusinessConcepts } from '@/composables/useBusinessConcepts';
+import { focusDomain, focusGraphEntity } from './state';
 
-const domains = ref(BusinessConceptStore.getDomains());
+const router = useRouter();
+const { domains: domainSource, entities } = useBusinessConcepts();
+const domains = computed(() => domainSource.value);
 
 const getDomainColor = (name: string) => {
-  if (name.includes('客户') || name.includes('账户')) return 'blue';
-  if (name.includes('风险') || name.includes('贷后')) return 'red';
-  if (name.includes('产品')) return 'orange';
-  if (name.includes('还款') || name.includes('支用')) return 'cyan';
+  if (name.includes('客户') || name.includes('账户')) {return 'blue';}
+  if (name.includes('风险') || name.includes('贷后')) {return 'red';}
+  if (name.includes('产品')) {return 'orange';}
+  if (name.includes('还款') || name.includes('支用')) {return 'cyan';}
   return 'green';
 };
 
+const entityCount = (code: string) => entities.value.filter(e => e.domainCode === code).length;
+
 const viewDetail = (domain: any) => {
-  // TODO: 后续可联动跳转到实体列表并选中该域
-  console.log('View detail:', domain);
-  Message.info(`查看业务域: ${domain.name}`);
+  focusDomain(domain.code);
+  router.push({ name: 'business-concept', query: { focus: domain.code, focusType: '业务域' } });
+};
+
+const openDomainEntities = (domain: any) => {
+  focusDomain(domain.code);
+  router.push({ name: 'business-entity', query: { domain: domain.code } });
+};
+
+const openDomainGraph = (domain: any) => {
+  const first = entities.value.find(e => e.domainCode === domain.code);
+  focusDomain(domain.code);
+  focusGraphEntity(first?.id || '');
+  router.push({ name: 'business-graph', query: { domain: domain.code } });
 };
 
 const handleActionSelect = (value: any, domain: any) => {
   if (value === 'edit') {
-    Message.info('编辑功能开发中');
+    Message.info(`编辑业务域「${domain.name}」的功能开发中`);
   } else if (value === 'delete') {
     Message.warning('删除功能暂未开放');
   }
@@ -261,6 +284,17 @@ const handleActionSelect = (value: any, domain: any) => {
   border-top: 1px dashed var(--subapp-bg-secondary);
   font-size: 12px;
   color: var(--subapp-text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.domain-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .coverage-text {

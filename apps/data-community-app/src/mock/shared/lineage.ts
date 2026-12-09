@@ -3,6 +3,9 @@
  *
  * 建立"字段 ←→ 数据标准 ←→ 分级分类 ←→ 业务要素 ←→ 资产"的关联网络,
  * 让 MetadataStore / StandardStore / classify-types / BusinessConceptStore / 资产 五者联动。
+ *
+ * 注意：本 store 只承载字段级打标/合规元数据，不再作为血缘图展示源；
+ * 血缘边统一由 lineage-view-store 从权威表目录 upstream/downstream 派生。
  */
 import { MetadataStore } from './metadata-store'
 import { StandardStore } from './standard-store'

@@ -321,6 +321,7 @@ const managementMenus = [
     { key: 'management/governance-sub-quality', title: '数据质量', children: [
       { key: 'management/quality/dashboard', title: '质量看板' },
       { key: 'management/data-quality/tasks', title: '校验任务管理' },
+      { key: 'management/data-quality/rules', title: '质量规则库' },
       { key: 'management/data-quality/instances', title: '任务实例日志' },
     ]},
   ]},
@@ -353,6 +354,12 @@ const managementMenus = [
     { key: 'management/permission/data-permission/approval', title: '表权限审批' },
     { key: 'management/permission/data-permission/management', title: '授权台账' },
     { key: 'management/permission/data-permission/progress', title: '我的权限进度' },
+  ]},
+  // ── MCP 能力体系(AI 原生访问层建设蓝图，方案可视化)──
+  { key: 'management-group-mcp', title: 'MCP 能力体系（方案预览）', children: [
+    { key: 'management/mcp/blueprint', title: '体系建设蓝图' },
+    { key: 'management/knowledge', title: '知识维护' },
+    { key: 'management/skills', title: '技能维护' },
   ]},
 ]
 
@@ -474,7 +481,7 @@ function recomputeSideMenus() {
       result = currentSideMenus.value
     } else {
       const allowedSet = new Set<string>(shortcuts)
-      const alwaysOn = new Set(['favorites', 'notifications', 'workbench', 'discovery', 'management', 'exploration'])
+      const alwaysOn = new Set(['favorites', 'notifications', 'workbench', 'discovery', 'management', 'exploration', 'management/mcp/blueprint', 'management/knowledge', 'management/skills'])
       const splitKey = (k: string) => {
         const parts = k.split('/').filter(Boolean)
         const expanded: string[] = [k, ...parts]
@@ -625,6 +632,9 @@ const NAME_BY_PATH: Record<string, string> = {
   'management/metadata/classify-matrix': 'classify-matrix',
   'management/metadata/classify-tasks': 'classify-tasks',
   'management/metadata/classify-api-docs': 'classify-api-docs',
+  'management/mcp/blueprint': 'mcp-blueprint',
+  'management/knowledge': 'knowledge-maintain',
+  'management/skills': 'skill-maintain',
   'management/business-concept': 'business-concept',
   'management/business-domain': 'business-domain',
   'management/business-entity': 'business-entity',

@@ -1,0 +1,23 @@
+{
+  "name": "@app/mcp-server",
+  "version": "0.1.0",
+  "description": "数字社区 MCP Server：OAuth 2.1 认证、per-tool scope 授权与审计",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "start:stdio": "tsx src/bin.ts stdio",
+    "start:http": "tsx src/bin.ts http",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@app/capability-registry": "workspace:*",
+    "@app/knowledge-server": "workspace:*",
+    "@app/lineage-server": "workspace:*",
+    "@app/asset-lifecycle-server": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.2"
+  }
+}

@@ -74,6 +74,8 @@ import { IconPlus } from '@arco-design/web-vue/es/icon'
 import PageContainer from '@/components-dca/common/PageContainer.vue'
 import PageHeader from '@/components-dca/common/PageHeader.vue'
 import { AssetTagStore } from '@/mock-shared/asset-tags'
+import { TableCatalogStore } from '@/mock-shared/table-catalog-store'
+import { TableTagMappingStore } from '@/mock-shared/table-tag-mapping'
 
 // 避免每次创建新 array 触发下游 reactive 链
 const definitions = ref(AssetTagStore.definitions())
@@ -122,9 +124,19 @@ const coveredResources = ref(0)
 const customTagCount = ref(0)
 watch([allBindings, definitions], () => {
   const bindings = allBindings.value as any[]
+  const tagNameOf = (tagId: string) => definitions.value.find((d: any) => d.id === tagId)?.name || tagId
+  const assetNameOf = (b: any) => b.resourceType === 'table'
+    ? (TableCatalogStore.byName(b.resourceId)?.cnName || b.resourceId)
+    : b.resourceId
   recentBindings.value = [...bindings]
-    .sort((a, b) => String((b as any).appliedAt).localeCompare(String((a as any).appliedAt)))
+    .sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)))
     .slice(0, 10)
+    .map(b => ({
+      ...b,
+      assetName: assetNameOf(b),
+      tagName: tagNameOf(b.tagId),
+      boundAt: b.appliedAt
+    }))
   const set = new Set<string>()
   bindings.forEach(b => set.add(`${(b as any).resourceType}:${(b as any).resourceId}`))
   coveredResources.value = set.size
@@ -165,14 +177,19 @@ const handleApply = () => {
     Message.warning('请填写完整')
     return
   }
-  AssetTagStore.apply(
-    newBinding.tagId,
-    newBinding.resourceType,
-    newBinding.resourceId,
-    newBinding.appliedBy,
-    newBinding.appliedByName,
-    newBinding.note
-  )
+  if (newBinding.resourceType === 'table' && TableCatalogStore.byName(newBinding.resourceId)) {
+    TableTagMappingStore.bindDefinitionToTable(newBinding.tagId, newBinding.resourceId)
+  } else {
+    AssetTagStore.apply(
+      newBinding.tagId,
+      newBinding.resourceType,
+      newBinding.resourceId,
+      newBinding.appliedBy,
+      newBinding.appliedByName,
+      newBinding.note
+    )
+  }
+  allBindings.value = AssetTagStore.bindings()
   Message.success('标签应用成功')
   showAddBinding.value = false
   // 重置
@@ -184,7 +201,10 @@ const handleApply = () => {
 
 const onUnbind = (bindingId: string) => {
   const ok = AssetTagStore.unapply(bindingId)
-  if (ok) Message.success('已取消标签')
+  if (ok) {
+    allBindings.value = AssetTagStore.bindings()
+    Message.success('已取消标签')
+  }
 }
 
 const onDeleteDefinition = (tag: any) => {

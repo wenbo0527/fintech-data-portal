@@ -13,6 +13,7 @@
 import { TableCatalogStore, type LogicalTable, type Sensitivity } from '@/mock/shared/table-catalog-store'
 import { StandardStore, DomainStore, StdCodeStore, WordStore } from '@/mock/shared/standard-store'
 import { FieldLinkStore } from '@/mock/shared/lineage'
+import { normalizeStandardCode } from '@/mock/shared/standard-code'
 import { DATABASE_TREE, getTableColumns } from './database'
 import type { DataSourceKey, DbTreeNode } from './types'
 
@@ -50,11 +51,6 @@ export interface CopilotTableEntry {
  *  - 因此这里做两级解析:① 先按 FieldLink 关联并归一化编号;
  *    ② 未命中时按字段名规则回退(规则表是 Copilot 侧的 mock 事实源)。
  * ═════════════════════════════════════════════════════ */
-
-/** 归一化标准编号:STD_001 → STD-001 */
-function normalizeStandardCode(code: string): string {
-  return code.replace(/_/g, '-').toUpperCase()
-}
 
 /**
  * 字段名 → 标准编号 的回退规则(按顺序匹配,先命中先算)。

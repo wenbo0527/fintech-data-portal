@@ -1,5 +1,6 @@
 import type { MockMethod } from 'vite-plugin-mock'
 import { MetricType, RegulatoryCategory, REGULATORY_CATEGORY_LABELS, type MetricItem } from '@/types-dca/metrics'
+import { UnifiedMetricStore } from './shared/unified-metric-store'
 
 export const metrics: MetricItem[] = [
   {
@@ -274,7 +275,7 @@ export const metrics: MetricItem[] = [
 // 获取所有指标分类
 const getMetricCategories = () => {
   const categories = new Set<string>()
-  metrics.forEach(metric => {
+  UnifiedMetricStore.toLegacyApiMetrics().forEach(metric => {
     categories.add(metric.category)
   })
   return Array.from(categories)
@@ -283,7 +284,7 @@ const getMetricCategories = () => {
 // 获取所有业务域
 const getBusinessDomains = () => {
   const domains = new Set<string>()
-  metrics.forEach(metric => {
+  UnifiedMetricStore.toLegacyApiMetrics().forEach(metric => {
     if (metric.businessDomain) {
       domains.add(metric.businessDomain)
     }
@@ -294,7 +295,7 @@ const getBusinessDomains = () => {
 // 获取监管报表名称列表
 const getReportNames = (regulatoryCategory?: string) => {
   const reportNames = new Set<string>()
-  metrics.forEach(metric => {
+  UnifiedMetricStore.toLegacyApiMetrics().forEach(metric => {
     if (metric.type === MetricType.REGULATORY && metric.reportName) {
       if (!regulatoryCategory || metric.regulatoryCategory === regulatoryCategory) {
         reportNames.add(metric.reportName)
@@ -309,73 +310,7 @@ export default [
     url: '/api/metrics/list',
     method: 'get',
     response: ({ query }: { query: { page?: string; pageSize?: string; name?: string; category?: string; businessDomain?: string; type?: string; regulatoryCategory?: string; reportName?: string } }) => {
-      const { page = '1', pageSize = '10', name, category, businessDomain, type, regulatoryCategory, reportName } = query
-      console.log('Mock服务收到请求参数:', { page, pageSize, name, category, businessDomain, type, regulatoryCategory, reportName })
-      let filteredMetrics = [...metrics]
-
-      // 按指标类型筛选
-      if (type) {
-        filteredMetrics = filteredMetrics.filter(item => item.type === type)
-      }
-
-      // 按名称筛选
-      if (name) {
-        filteredMetrics = filteredMetrics.filter(item => item.name.includes(name))
-      }
-
-      // 按分类筛选
-      if (category) {
-        filteredMetrics = filteredMetrics.filter(item => item.category === category)
-      }
-
-      // 按业务域筛选
-      if (businessDomain) {
-        filteredMetrics = filteredMetrics.filter(item => item.businessDomain === businessDomain)
-      }
-
-  // 按监管报表大类筛选
-  if (regulatoryCategory) {
-    // 支持中文“指标域”映射到内部分类，以及按枚举标签匹配
-    const DOMAIN_TO_CATEGORY: Record<string, string> = {
-      '资本监管': '资本管理',
-      '流动性监管': '流动性管理',
-      '信贷风险监管': '信贷风险管理'
-    }
-    if (DOMAIN_TO_CATEGORY[regulatoryCategory]) {
-      const mappedCategory = DOMAIN_TO_CATEGORY[regulatoryCategory]
-      filteredMetrics = filteredMetrics.filter(item => item.category === mappedCategory)
-    } else {
-      const matchedEnumKey = (Object.keys(REGULATORY_CATEGORY_LABELS)
-        .find(k => REGULATORY_CATEGORY_LABELS[k as keyof typeof REGULATORY_CATEGORY_LABELS] === regulatoryCategory) 
-        || undefined) as keyof typeof REGULATORY_CATEGORY_LABELS | undefined
-      if (matchedEnumKey) {
-        filteredMetrics = filteredMetrics.filter(item => item.regulatoryCategory === matchedEnumKey)
-      } else {
-        filteredMetrics = filteredMetrics.filter(item => item.regulatoryCategory === regulatoryCategory)
-      }
-    }
-  }
-
-      // 按报表名称筛选
-      if (reportName) {
-        filteredMetrics = filteredMetrics.filter(item => item.reportName === reportName)
-      }
-
-      // 分页处理
-      const startIndex = (parseInt(page, 10) - 1) * parseInt(pageSize, 10)
-      const endIndex = startIndex + parseInt(pageSize, 10)
-      const paginatedMetrics = filteredMetrics.slice(startIndex, endIndex)
-
-      const response = {
-        code: 200,
-        message: 'success',
-        data: {
-          list: paginatedMetrics,
-          total: filteredMetrics.length
-        }
-      }
-      console.log('Mock服务返回数据:', response)
-      return response
+      return UnifiedMetricStore.queryLegacy(query)
     }
   },
   {
@@ -434,7 +369,8 @@ export default [
     method: 'get',
     response: ({ url }: { url: string }) => {
       const id = url.split('/').pop()
-      const metric = metrics.find(m => m.id === id)
+      const unified = UnifiedMetricStore.byId(id || '') || UnifiedMetricStore.byCodeOrAlias(id || '')
+      const metric = unified ? UnifiedMetricStore.toLegacyApiMetrics().find(m => m.id === unified.id) : undefined
       if (metric) {
         return {
           code: 200,

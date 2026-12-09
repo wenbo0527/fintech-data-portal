@@ -45,6 +45,15 @@
             <a-tag size="small" color="purple">{{ table?.layer }}</a-tag>
             <a-tag size="small" :color="sensitivityColor">{{ sensitivityLabel }}</a-tag>
           </div>
+          <div v-if="tableTags.length" class="td-mapped-tags">
+            <a-tag
+              v-for="tag in tableTags" :key="tag.id"
+              size="small" :color="tag.color"
+              :title="tag.source === 'free' ? '发现侧自由标签' : '管理侧标签定义'"
+            >
+              {{ tag.name }}
+            </a-tag>
+          </div>
           <!-- 公共信息区：资产名称/集群类型/资产库/Doris表名/状态/业务域/负责人/发布人/描述 -->
           <a-descriptions
             class="td-public-desc"
@@ -129,6 +138,16 @@
               无可执行操作
             </a-button>
           </a-space>
+          <!-- 发现页 → 管理页：同一张表、同一份事实源，只切换治理动作视角 -->
+          <a-dropdown @select="handleManagementNav" position="br">
+            <a-button size="small">管理视角</a-button>
+            <template #content>
+              <a-doption value="lifecycle">表生命周期</a-doption>
+              <a-doption value="quality">质量看板</a-doption>
+              <a-doption value="permission">权限申请</a-doption>
+              <a-doption value="service">数据服务</a-doption>
+            </template>
+          </a-dropdown>
           <div class="td-role-hint">当前角色：{{ roleStore.currentRoleDef.label }}（{{ lifecycleHint }}）</div>
           <a-button size="small" @click="openTicket" class="td-ticket-btn">
             <template #icon><icon-edit /></template>
@@ -903,6 +922,8 @@ import {
 import { useRoleStore } from '@/stores-dca/role'
 import MissingTicketModal from '@/components-dca/common/MissingTicketModal.vue'
 import { useMissingTicket } from '@/composables/useMissingTicket'
+import { useCrossNav } from '@/composables/useCrossNav'
+import { TableTagMappingStore } from '@/mock-shared/table-tag-mapping'
 
 type ChangeLogType = ChangeLogItem['type']
 
@@ -948,6 +969,7 @@ const descLabelStyle = { color: 'var(--dca-text-tertiary)', width: '120px' }
 
 const route = useRoute()
 const router = useRouter()
+const { go } = useCrossNav()
 const roleStore = useRoleStore()
 
 /** 表名：路由参数 decodeURIComponent 后作为定位键 */
@@ -993,6 +1015,8 @@ const statusLabel = computed(() => (table.value ? STATUS_LABELS[table.value.stat
 const statusColor = computed(() => (table.value ? STATUS_COLORS[table.value.status] : 'gray'))
 const sensitivityLabel = computed(() => (table.value ? SENSITIVITY_LABELS[table.value.sensitivity] : ''))
 const sensitivityColor = computed(() => (table.value ? SENSITIVITY_COLORS[table.value.sensitivity] : 'gray'))
+/** 管理侧标签定义 + 发现侧自由标签的统一展示 */
+const tableTags = computed(() => tableName.value ? TableTagMappingStore.byTableName(tableName.value) : [])
 const rejectReason = computed(() => table.value?.reviewInfo?.rejectReason || '')
 /** 顶部公共信息：集群类型/资产库/Doris表名/发布人（store 派生纯函数，确定性计算） */
 const publicInfo = computed(() =>
@@ -1793,6 +1817,19 @@ function goSearch() {
   router.push('/discovery/search')
 }
 
+/** 发现域表详情 → 管理域治理动作，统一带 table 上下文 */
+function handleManagementNav(action: string | number) {
+  if (!table.value) {return}
+  const keyMap: Record<string, string> = {
+    lifecycle: 'management:lifecycle',
+    quality: 'management:quality-dashboard',
+    permission: 'management:data-permission-apply',
+    service: 'management:service'
+  }
+  const key = keyMap[String(action)]
+  if (key) {go(key, { context: { table: table.value.name } })}
+}
+
 // ---------------- 工单接入 ----------------
 
 const { showMissingTicketModal, ticketContext, showMissingTicket, handleMissingTicketConfirm } = useMissingTicket()
@@ -1850,6 +1887,12 @@ function goBack() {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--dca-spacing-sm);
+}
+.td-mapped-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
 }
 .td-back {
   margin-right: var(--dca-spacing-xs);

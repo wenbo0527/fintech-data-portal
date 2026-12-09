@@ -182,7 +182,7 @@
       </div>
 
       <!-- 空态：CSS/SVG 插画 + 引导 + 工单入口 -->
-      <div v-else class="empty-state">
+      <div v-if="!searching && !paginatedCards.length" class="empty-state">
         <svg class="empty-svg" viewBox="0 0 200 150" role="img" aria-label="未找到数据">
           <rect x="34" y="26" width="84" height="70" rx="8" fill="none" stroke="currentColor" stroke-width="3" />
           <line x1="48" y1="46" x2="104" y2="46" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
@@ -256,11 +256,12 @@ type FieldCard = SearchData['fields'][number]
 type MetricCard = SearchData['metrics'][number]
 type ExternalCard = SearchData['external'][number]
 type ConceptBag = SearchData['concepts']
+type GovernanceItem = SearchData['governance'][number]
 
 /** 卡片类别：决定左侧色条与类型角标 */
-type ResultKind = 'asset' | 'resource' | 'field' | 'metric' | 'concept' | 'external'
-/** 点击行为：none 表示详情页尚未建设（业务概念） */
-type CardTarget = 'table' | 'table-field' | 'metric' | 'external' | 'none'
+type ResultKind = 'asset' | 'resource' | 'field' | 'metric' | 'concept' | 'external' | 'governance'
+/** 点击行为：concept 跳转到融合后的业务概念工作台并自动定位 */
+type CardTarget = 'table' | 'table-field' | 'metric' | 'external' | 'governance' | 'concept' | 'none'
 
 interface ResultTag {
   label: string
@@ -321,7 +322,7 @@ interface MissingTicketPayload {
 /** 落到 localStorage 的工单记录（带提交时间，供后续「我的工单」列表消费） */
 type StoredTicket = MissingTicketPayload & { createdAt: string }
 
-type TabKey = 'all' | 'asset' | 'resource' | 'field' | 'external' | 'metric' | 'concept'
+type TabKey = 'all' | 'asset' | 'resource' | 'field' | 'external' | 'metric' | 'concept' | 'governance'
 
 interface TabDef {
   key: TabKey
@@ -359,16 +360,18 @@ const KIND_LABELS: Record<ResultKind, string> = {
   field: '字段',
   metric: '指标',
   concept: '业务概念',
-  external: '外部数据'
+  external: '外部数据',
+  governance: '治理对象'
 }
 const TAB_HINTS: Record<TabKey, string> = {
-  all: '聚合数据资产 / 数据资源 / 字段 / 过渡期专题结果，按热度降序',
+  all: '聚合数据资产 / 数据资源 / 字段 / 治理对象 / 过渡期专题结果，按热度降序',
   asset: '数据资产：加工层（DWD/DWS/ADS/DIM）产出，可直接消费',
   resource: '数据资源：ODS 贴源层，按源头系统登记，需加工后才成为资产',
   field: '字段级命中，点击可跳转到所属表并定位该字段',
   external: '外部数据（过渡期专题）：仍读外数档案 mock，后续并入统一目录',
   metric: '指标（过渡期专题）：仍读指标字典 mock，后续并入统一目录',
-  concept: '业务概念（过渡期专题）：详情页建设中，当前仅展示元数据'
+  concept: '业务概念（过渡期专题）：详情页建设中，当前仅展示元数据',
+  governance: '治理对象：数据标准 / 质量任务 / 数据服务 / 权限申请 / 表血缘，点击跳转到对应管理页'
 }
 
 /* ---------------------------------------------------------------------
@@ -449,6 +452,8 @@ const tableCard = (t: TableCard): ResultCard => {
   ]
   // 状态标签与状态机同源；审核中额外强调，其余状态同样如实展示
   tags.splice(3, 0, { label: STATUS_LABELS[t.status], color: STATUS_COLORS[t.status] })
+  // 管理侧标签定义映射 + 发现侧自由标签（最多展示 3 个，避免卡片信息过载）
+  tags.push(...(t.tagChips || []).slice(0, 3))
   return {
     key: `table-${t.tableId}`,
     kind,
@@ -560,11 +565,29 @@ const externalCard = (e: ExternalCard): ResultCard => ({
   to: `/discovery/external?focus=${encodeURIComponent(e.interfaceId)}`
 })
 
+const governanceCard = (g: GovernanceItem): ResultCard => ({
+  key: `governance-${g.type}-${g.id}`,
+  kind: 'governance',
+  kindLabel: g.typeLabel,
+  title: g.title,
+  subtitle: g.subtitle,
+  desc: g.desc,
+  tags: [{ label: g.typeLabel, color: 'blue' }],
+  meta: g.meta,
+  heat: 0,
+  greyed: false,
+  actionText: '前往管理页',
+  tip: `${g.typeLabel}：${g.title}`,
+  target: 'governance',
+  to: g.to
+})
+
 const buildCards = (data: SearchData): ResultCard[] => {
   const list: ResultCard[] = [
     ...data.tables.map(tableCard),
     ...data.fields.map(fieldCard),
     ...data.metrics.map(metricCard),
+    ...data.governance.map(governanceCard),
     ...conceptView(data.concepts).map(c => ({
       key: `concept-${c.kindLabel}-${c.code}`,
       kind: 'concept' as ResultKind,
@@ -576,9 +599,10 @@ const buildCards = (data: SearchData): ResultCard[] => {
       meta: c.meta,
       heat: 0,
       greyed: false,
-      actionText: '查看详情',
-      tip: `${c.name}（${c.code}）详情页建设中`,
-      target: 'none' as CardTarget
+      actionText: '前往业务概念',
+      tip: `${c.name}（${c.code}）`,
+      target: 'concept' as CardTarget,
+      to: `/management/business-concept?focus=${encodeURIComponent(c.code)}&focusType=${encodeURIComponent(c.kindLabel)}`
     })),
     ...data.external.map(externalCard)
   ]
@@ -598,7 +622,8 @@ const tabDefs = computed<TabDef[]>(() => [
   { key: 'field', label: '字段', count: countOf('field'), transition: false },
   { key: 'external', label: '外部数据', count: countOf('external'), transition: true },
   { key: 'metric', label: '指标', count: countOf('metric'), transition: true },
-  { key: 'concept', label: '业务概念', count: countOf('concept'), transition: true }
+  { key: 'concept', label: '业务概念', count: countOf('concept'), transition: true },
+  { key: 'governance', label: '治理对象', count: countOf('governance'), transition: false }
 ])
 
 const tabFilteredCards = computed(() =>

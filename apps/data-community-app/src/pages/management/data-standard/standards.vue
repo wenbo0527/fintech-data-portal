@@ -43,6 +43,17 @@
         </a-col>
       </a-row>
 
+      <!-- 生命周期概览：状态分布 + 字段落标率（Demo 计算口径） -->
+      <a-row style="margin-bottom: 12px">
+        <a-space :size="8" wrap>
+          <a-tag v-for="s in STANDARD_STATUS_LIST" :key="s" :color="STANDARD_STATUS_COLOR[s]">
+            {{ STANDARD_STATUS_LABEL[s] }} {{ lifecycleStats[s] }}
+          </a-tag>
+          <a-tag color="purple">字段落标率 {{ complianceRate }}%</a-tag>
+          <span class="stat-hint">口径：FieldLink 中已挂标准编号的字段，按归一编号匹配生效标准</span>
+        </a-space>
+      </a-row>
+
       <!-- R02:关键词 + 所属数据域 + 数据分类 + 数据分级 + 标准状态 组合筛选 -->
       <a-row :gutter="8" style="margin-bottom: 16px">
         <a-col :span="6">
@@ -92,7 +103,7 @@
         size="medium"
       >
         <template #columns>
-          <a-table-column title="标准编号" data-index="standardNo" :width="120" sortable>
+          <a-table-column title="标准编号" data-index="standardNo" :width="120" :sortable="{}">
             <template #cell="{ record }">
               <span class="mono">{{ record.standardNo }}</span>
             </template>
@@ -111,12 +122,12 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="标准名称(中文)" data-index="cnName" :width="160" sortable>
+          <a-table-column title="标准名称(中文)" data-index="cnName" :width="160" :sortable="{}">
             <template #cell="{ record }">
               <span>{{ record.cnName }}</span>
             </template>
           </a-table-column>
-          <a-table-column title="标准名称(英文)" data-index="enName" :width="220" sortable ellipsis tooltip />
+          <a-table-column title="标准名称(英文)" data-index="enName" :width="220" :sortable="{}" ellipsis tooltip />
 
           <!-- R01-1:富文本定义,单元格内截断 2 行,超出部分「展开」 -->
           <a-table-column title="标准定义(业务含义)" data-index="definition" :width="300">
@@ -185,6 +196,24 @@
               <span>{{ record.remark || '-' }}</span>
             </template>
           </a-table-column>
+          <a-table-column title="生命周期" :width="220" fixed="right">
+            <template #cell="{ record }">
+              <a-space :size="4" wrap>
+                <template v-if="canMaintain">
+                  <a-button
+                    v-for="act in actionsOf(record.status)"
+                    :key="act.to"
+                    type="text"
+                    size="small"
+                    @click="changeStatus(record, act.to)"
+                  >
+                    {{ act.label }}
+                  </a-button>
+                </template>
+                <a-button type="text" size="small" @click="openHistory(record)">历史</a-button>
+              </a-space>
+            </template>
+          </a-table-column>
         </template>
 
         <!-- 页面状态速查:空结果 —— 空状态插画 + 调整筛选引导 -->
@@ -195,6 +224,17 @@
         </template>
       </a-table>
     </a-card>
+
+    <!-- 生命周期变更历史 -->
+    <a-drawer v-model:visible="historyVisible" title="标准生命周期历史" width="520px">
+      <a-timeline v-if="currentHistory.length">
+        <a-timeline-item v-for="(event, index) in currentHistory" :key="index">
+          <b>{{ statusLabel(event.from) }} → {{ statusLabel(event.to) }}</b>
+          <div class="history-meta">{{ event.actor }} · {{ event.ts }}</div>
+        </a-timeline-item>
+      </a-timeline>
+      <a-empty v-else description="暂无生命周期变更记录" />
+    </a-drawer>
 
     <!-- 全量上传通道(U1-U4 / U-E1~U-E4 / E1) -->
     <DataStandardImportModal
@@ -210,6 +250,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Message } from '@arco-design/web-vue'
 import { useRoleStore } from '@/stores-dca/role'
 import DataStandardImportModal from '../../../components/modals/DataStandardImportModal.vue'
 import {
@@ -220,8 +261,11 @@ import {
   STANDARD_STATUS_LABEL,
   STANDARD_STATUS_COLOR,
   type Standard,
-  type StandardStatus
+  type StandardStatus,
+  type StandardStatusEvent
 } from '@/mock-shared/standard-store'
+import { FieldLinkStore } from '@/mock-shared/lineage'
+import { normalizeStandardCode } from '@/mock-shared/standard-code'
 
 const route = useRoute()
 const router = useRouter()
@@ -240,6 +284,8 @@ const filterCategory = ref<string | undefined>(undefined)
 const filterLevel = ref<string | undefined>(undefined)
 const filterStatus = ref<string | undefined>(undefined)
 const importVisible = ref(false)
+const historyVisible = ref(false)
+const currentHistory = ref<StandardStatusEvent[]>([])
 // R01-1:记录哪些行的标准定义处于展开态
 const expandedDefinitions = ref<string[]>([])
 
@@ -259,6 +305,15 @@ const levelOptions = computed(() =>
   Array.from(new Set(standards.value.map(s => s.dataLevel).filter(Boolean) as string[])).sort()
 )
 const statusOptions = STANDARD_STATUS_LIST.map(s => ({ value: s, label: STANDARD_STATUS_LABEL[s] }))
+
+const lifecycleStats = computed(() => StandardStore.lifecycleStats())
+const complianceRate = computed(() => {
+  const links = FieldLinkStore.list().filter(link => link.standardCode)
+  if (!links.length) {return 0}
+  const codes = new Set(StandardStore.getStandards().map(s => normalizeStandardCode(s.code || s.standardNo)))
+  const matched = links.filter(link => codes.has(normalizeStandardCode(link.standardCode || ''))).length
+  return Math.round(matched / links.length * 100)
+})
 
 // V2:默认按最近更新时间倒序;R02:关键词命中标准编号/标准名称(中)/标准名称(英)
 const filteredStandards = computed(() => {
@@ -309,6 +364,30 @@ function statusColor(status: StandardStatus) {
  */
 function statusLabel(status: StandardStatus) {
   return STANDARD_STATUS_LABEL[status] || status
+}
+
+function actionsOf(status: StandardStatus): Array<{ label: string, to: StandardStatus }> {
+  if (status === 'draft') {return [{ label: '提交评审', to: 'reviewing' }]}
+  if (status === 'reviewing') {
+    return [{ label: '发布', to: 'effective' }, { label: '退回', to: 'draft' }]
+  }
+  if (status === 'effective') {return [{ label: '废止', to: 'obsolete' }]}
+  return [{ label: '恢复草稿', to: 'draft' }]
+}
+
+function changeStatus(standard: Standard, to: StandardStatus) {
+  const result = StandardStore.changeStatus(standard.code || standard.standardNo, to)
+  if (!result.ok) {
+    Message.error(result.message)
+    return
+  }
+  Message.success(result.message)
+  refresh()
+}
+
+function openHistory(standard: Standard) {
+  currentHistory.value = StandardStore.getStatusHistory(standard.code || standard.standardNo)
+  historyVisible.value = true
 }
 
 /**
@@ -431,6 +510,16 @@ watch(
 <style lang="scss" scoped>
 .standards-page {
   padding: 20px;
+
+  .stat-hint {
+    color: var(--color-text-4);
+    font-size: 12px;
+  }
+
+  .history-meta {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
 
   .mono {
     font-family: 'Menlo', 'Consolas', monospace;

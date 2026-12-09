@@ -1,0 +1,20 @@
+{
+  "name": "@app/asset-lifecycle-server",
+  "version": "0.1.0",
+  "description": "资产上下架服务端化：归一状态机、上线前预检闸门、审批流与下线影响检查",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@app/lineage-server": "workspace:*",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.2"
+  }
+}

@@ -48,12 +48,12 @@
                 </a-tag>
               </div>
               <div class="sample-card-check">
-                <a-tag size="small" color="green">字段校验通过（{{ s.checks.length }} 项）</a-tag>
+                <a-tag size="small" color="arcoblue">字段映射已保存（{{ boundFieldCount(s) }} 项）</a-tag>
               </div>
             </div>
           </div>
           <div class="table-tip sample-tip">
-            每个样本单独添加：在弹窗内完成样本来源、外数选择与必填字段校验；已添加的样本可点「编辑」调整外数与字段，点「删除」移除。
+            每个样本单独添加：在弹窗内完成样本来源、外数选择与字段匹配校验；已添加的样本可点「编辑」调整外数与字段，点「删除」移除。
           </div>
         </div>
       </div>
@@ -81,7 +81,7 @@
       </div>
     </a-card>
 
-    <!-- 添加样本弹窗：样本来源 → 选择外数 → 匹配必填字段并校验，全部完成后才落为样本 -->
+    <!-- 添加样本弹窗：样本来源 → 选择外数 → 匹配校验固定字段，全部完成后才落为样本 -->
     <a-modal
       v-model:visible="sampleModalVisible"
       :title="isEditing ? '编辑样本' : '添加样本'"
@@ -187,95 +187,36 @@
             {{ e.name }}｜{{ e.interfaceId }}
           </a-option>
         </a-select>
-        <div v-if="draftProducts.length" class="required-list">
-          <div v-for="e in draftProducts" :key="e.name" class="required-row">
-            <a-tag size="small" color="arcoblue">{{ e.name }}</a-tag>
-            <span class="table-tip">必填字段：</span>
-            <a-tag v-for="k in e.requiredParams" :key="k" size="small" color="orange">{{ paramLabel(k) }}</a-tag>
-          </div>
-        </div>
         <div v-if="draftExternalData.length" class="draft-summary">
-          已选 {{ draftExternalData.length }} 个外数，需匹配 {{ draftDefs.length }} 个必填字段
+          已选 {{ draftExternalData.length }} 个外数
         </div>
         </div>
       </transition>
 
       <transition name="step-fade">
         <div v-show="draftStep === 2" class="draft-section">
-        <div class="section-title">3. 匹配外数必填字段并校验</div>
+        <div class="section-title">3. 匹配校验</div>
         <template v-if="!draftExternalData.length">
-          <div class="table-tip">请先选择外部数据，必填字段会自动列出。</div>
+          <div class="table-tip">请先选择外部数据，再进行字段匹配校验。</div>
         </template>
         <template v-else-if="!draft">
           <div class="table-tip">请先选择样本表或上传 CSV 文件，字段候选来自该样本的列。</div>
         </template>
         <template v-else>
           <div class="draft-match-toolbar">
-            <a-button type="dashed" size="small" @click="toggleFieldPicker">
-              <template #icon><icon-plus /></template>
-              新增字段
-            </a-button>
-            <span class="table-tip">必填字段来自所选外数；额外字段可从当前样本表的列中选择</span>
+            <span class="table-tip">校验字段固定为身份证号、姓名、手机号、回溯时间，不支持新增字段。</span>
           </div>
-          <div v-if="fieldPickerVisible" class="field-picker">
-            <div class="field-picker-head">
-              <span class="field-picker-title">从样本表中选择字段</span>
-              <span class="table-tip">已绑定的列不可重复选择</span>
-            </div>
-            <a-input-search
-              v-model="fieldPickerKeyword"
-              size="small"
-              allow-clear
-              placeholder="搜索样本列名"
-              class="field-picker-search"
-            />
-            <div class="field-picker-list">
-              <a-checkbox-group v-model="pickedSampleColumns">
-                <a-checkbox
-                  v-for="c in sampleColumnOptions"
-                  :key="c"
-                  :value="c"
-                  :disabled="boundSampleColumns.includes(c)"
-                >
-                  {{ c }}
-                </a-checkbox>
-              </a-checkbox-group>
-              <div v-if="!sampleColumnOptions.length" class="table-tip">样本表暂无可选列</div>
-            </div>
-            <div class="field-picker-footer">
-              <a-button size="mini" @click="closeFieldPicker">取消</a-button>
-              <a-button type="primary" size="mini" :disabled="!pickedSampleColumns.length" @click="addCustomFields">
-                添加（{{ pickedSampleColumns.length }}）
-              </a-button>
-            </div>
+          <div class="table-tip draft-sm4-tip">
+            身份证号、姓名、手机号在回溯样本中均为 SM4 加密值；回溯时间为明文日期。
           </div>
           <div class="draft-match-head">
             <span>字段</span>
             <span>格式要求</span>
             <span>样本列</span>
-            <span>校验</span>
           </div>
           <div v-for="d in draftDefs" :key="d.key" class="draft-match-row">
             <div class="draft-param-cell">
-              <a-input
-                v-if="d.custom"
-                v-model="d.label"
-                size="mini"
-                class="draft-custom-input"
-                @change="resetDraftValidation"
-              />
-              <span v-else class="draft-param">{{ d.label }}</span>
-              <a-button
-                v-if="d.custom"
-                type="text"
-                size="mini"
-                status="danger"
-                class="draft-row-remove"
-                title="移除该字段"
-                @click="removeCustomField(d.key)"
-              >
-                <template #icon><icon-delete /></template>
-              </a-button>
+              <span class="draft-param">{{ d.label }}</span>
             </div>
             <span class="draft-rule">{{ d.rule }}</span>
             <a-select
@@ -284,30 +225,12 @@
               allow-search
               allow-clear
               placeholder="选择该样本的列"
-              @change="resetDraftValidation"
             >
               <a-option v-for="c in draft.columns" :key="c" :value="c">{{ c }}</a-option>
             </a-select>
-            <a-tag v-if="draftResults[d.key]" size="small" :color="draftResults[d.key]?.ok ? 'green' : 'red'">
-              {{ draftResults[d.key]?.ok ? '通过' : '未通过' }}
-            </a-tag>
-          </div>
-          <div class="draft-check-actions">
-            <a-button type="outline" size="small" :loading="validating" @click="validateDraft">
-              <template #icon><icon-safe /></template>
-              校验字段
-            </a-button>
-            <a-tag v-if="draftValidation === 'success'" size="small" color="green">
-              校验通过，可{{ isEditing ? '保存修改' : '添加该样本' }}
-            </a-tag>
-            <a-tag v-else-if="draftValidation === 'error'" size="small" color="red">校验未通过，请调整字段后重试</a-tag>
-            <span v-else class="table-tip">点击「{{ isEditing ? '保存修改' : '添加样本' }}」将自动校验</span>
-          </div>
-          <div v-for="c in failedChecks" :key="c.key" class="draft-error">
-            {{ c.label }}：{{ c.errors.join('；') }}
           </div>
           <div class="table-tip draft-tip">
-            逐字段按上述格式要求校验，命中率不低于 95%，同一字段不可重复绑定。
+            字段映射保存后不做本地校验；提交任务时写入待校验状态，字段校验由后台在任务提交后统一处理。
           </div>
         </template>
         </div>
@@ -320,7 +243,7 @@
           <a-space>
             <a-button @click="cancelSampleModal">取消</a-button>
             <a-button v-if="draftStep < 2" type="primary" @click="nextStep">下一步</a-button>
-            <a-button v-else type="primary" :loading="validating" @click="confirmSampleModal">
+            <a-button v-else type="primary" @click="confirmSampleModal">
               {{ isEditing ? '保存修改' : '添加样本' }}
             </a-button>
           </a-space>
@@ -332,7 +255,7 @@
       <a-result status="success" title="外数离线回溯申请已提交，状态为「审批中」">
         <template #subtitle>
           {{ samples.length }} 个样本（{{ sampleSourceText }}）· 合计 {{ totalSampleRows.toLocaleString() }} 行 ·
-          外部数据 {{ allExternalData.length }} 个 · 每个样本的字段均已校验通过。审批与执行进度可在「服务任务列表」查看。
+          外部数据 {{ allExternalData.length }} 个 · 字段映射已保存，字段校验将在任务提交后由后台统一处理。进度可在「服务任务列表」查看。
         </template>
         <template #extra>
           <a-space>
@@ -349,11 +272,11 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message, type UploadFile } from '@arco-design/web-vue'
-import { IconUpload, IconSafe, IconCheckCircle, IconPlus, IconDelete } from '@arco-design/web-vue/es/icon'
+import { IconUpload, IconCheckCircle, IconPlus } from '@arco-design/web-vue/es/icon'
 import { fetchEnabledAgencies } from '../api/creditAgency'
 import type { CreditAgency } from '../mock/creditAgencies'
 import { listOnlineSampleTables, listHiveTableColumns, type HiveTableItem } from '../mock/hiveTables'
-import { externalDataCatalogMock, unionRequiredParams, type ParamKey } from '../mock/externalDataCatalog'
+import { externalDataCatalogMock } from '../mock/externalDataCatalog'
 import { makeStableRng } from '../mock/stableHash'
 import { useExternalDataStore } from '@/modules/external-data/stores'
 
@@ -383,22 +306,6 @@ interface SampleEntry {
   /** 该样本在添加时选择的外数与字段映射，样本之间彼此独立 */
   externalData: string[]
   bindings: Record<string, string>
-  checks: SampleCheck[]
-  /** 第三步中从样本列新增的自定义字段 */
-  customFields?: MatchFieldDef[]
-}
-
-interface SampleCheck {
-  key: string
-  label: string
-  uid: string
-  name: string
-  col: string
-  ok: boolean
-  hit: number
-  total: number
-  errors: string[]
-  badRows: string[]
 }
 
 const samples = ref<SampleEntry[]>([])
@@ -407,6 +314,7 @@ const externalDataOptions = externalDataCatalogMock
 const allExternalData = computed(() => Array.from(new Set(samples.value.flatMap((s) => s.externalData))))
 const totalSampleRows = computed(() => samples.value.reduce((n, s) => n + s.rows.length, 0))
 const sampleSourceText = computed(() => samples.value.map((s) => s.name).join('、') || '—')
+const boundFieldCount = (sample: SampleEntry) => Object.values(sample.bindings).filter(Boolean).length
 const shortProductName = (name: string) => {
   const [prefix, ...rest] = name.split('-')
   if (rest.length && ['百行', '朴道', '钱塘'].includes(prefix)) {
@@ -443,51 +351,26 @@ interface DraftSample {
 }
 const draft = ref<DraftSample | null>(null)
 const draftExternalData = ref<string[]>([])
-const draftBindings = reactive<Record<string, string>>({ name: '', mobile: '', certNo: '' })
-const draftResults = reactive<Record<string, SampleCheck | null>>({ name: null, mobile: null, certNo: null })
-const draftValidation = ref<'idle' | 'processing' | 'success' | 'error'>('idle')
-const validating = ref(false)
-const draftCustomDefs = ref<MatchFieldDef[]>([])
-const fieldPickerVisible = ref(false)
-const fieldPickerKeyword = ref('')
-const pickedSampleColumns = ref<string[]>([])
+const draftBindings = reactive<Record<string, string>>({ certNo: '', name: '', mobile: '', createTime: '' })
 
 const databaseOptions = computed(() => Array.from(new Set(sampleTables.value.map((t) => t.database))))
 const tableOptions = computed(() => sampleTables.value.filter((t) => t.database === picker.database))
 const pickerColumns = computed(() => (picker.table ? listHiveTableColumns(picker.table) : []))
-const draftProducts = computed(() => externalDataOptions.filter((e) => draftExternalData.value.includes(e.name)))
-const paramLabel = (k: ParamKey) => PARAM_LABELS[k]
-const PARAM_LABELS: Record<ParamKey, string> = { name: '姓名', mobile: '手机号', certNo: '身份证号' }
-
 interface MatchFieldDef {
   key: string
   label: string
   rule: string
-  re: RegExp
   match: RegExp[]
-  custom?: boolean
 }
 const PARAM_DEFS: MatchFieldDef[] = [
-  { key: 'name', label: '姓名', rule: '中文（含·）或英文名', re: /^([\u4e00-\u9fa5]{2,}(?:·[\u4e00-\u9fa5]{2,})*)|([A-Za-z]+(?:\s+[A-Za-z.]+)*)$/, match: [/^cust_name$/i, /^name$/i, /^user_?name$/i, /姓名/] },
-  { key: 'mobile', label: '手机号', rule: '1[3-9] 开头 11 位数字', re: /^1[3-9]\d{9}$/, match: [/^mobile$/i, /(^|_)phone($|_)/i, /^phone$/i, /手机/] },
-  { key: 'certNo', label: '身份证号', rule: '18 位（末位允许 X）', re: /^\d{17}[\dXx]$/, match: [/^cert_?no$/i, /^id_?no$/i, /^id_?card$/i, /身份证/] },
+  { key: 'certNo', label: '身份证号', rule: 'SM4 加密 · 18 位（末位允许 X）', match: [/^cert_?no$/i, /^id_?no$/i, /^id_?card$/i, /身份证/] },
+  { key: 'name', label: '姓名', rule: 'SM4 加密 · 中文（含·）或英文名', match: [/^cust_name$/i, /^name$/i, /^user_?name$/i, /姓名/] },
+  { key: 'mobile', label: '手机号', rule: 'SM4 加密 · 1[3-9] 开头 11 位数字', match: [/^mobile$/i, /(^|_)phone($|_)/i, /^phone$/i, /手机/] },
+  { key: 'createTime', label: '回溯时间', rule: '明文日期 · yyyy-MM-dd，可带时分秒', match: [/^create_?time$/i, /^create_?date$/i, /^sample_?date$/i, /^dt$/i, /回溯时间/, /创建时间/] },
 ]
 
-/** 当前弹窗内所选外数要求的必填字段 + 从样本列新增的自定义字段 */
-const draftDefs = computed<MatchFieldDef[]>(() => {
-  const keys = unionRequiredParams(draftExternalData.value)
-  return [
-    ...PARAM_DEFS.filter((d) => keys.includes(d.key as ParamKey)),
-    ...draftCustomDefs.value,
-  ]
-})
-
-const sampleColumnOptions = computed(() => {
-  const kw = fieldPickerKeyword.value.trim().toLowerCase()
-  return draft.value?.columns.filter((c) => !kw || c.toLowerCase().includes(kw)) ?? []
-})
-const boundSampleColumns = computed(() => Object.values(draftBindings).filter(Boolean))
-const customFieldKey = (col: string) => `custom:${col}`
+/** 固定校验字段，不支持新增字段 */
+const draftDefs = computed<MatchFieldDef[]>(() => PARAM_DEFS)
 
 /** 弹窗分步：0 样本来源 / 1 选择外数 / 2 匹配校验 */
 const draftStep = ref(0)
@@ -496,34 +379,11 @@ const editingUid = ref<string | null>(null)
 const csvDraftName = ref('')
 const isEditing = computed(() => Boolean(editingUid.value))
 
-const failedChecks = computed(() => draftDefs.value
-  .map((d) => ({ key: d.key, label: d.label, check: draftResults[d.key] }))
-  .filter((x) => x.check && !x.check.ok)
-  .map((x) => ({ key: x.key, label: x.label, errors: x.check!.errors })))
-
-const resetDraftValidation = () => {
-  draftValidation.value = 'idle'
-  for (const d of draftDefs.value) {
-    draftResults[d.key] = null
-  }
-}
-
 const resetDraftData = () => {
   draft.value = null
-  resetDraftValidation()
   for (const d of PARAM_DEFS) {
     draftBindings[d.key] = ''
   }
-  for (const key of Object.keys(draftBindings)) {
-    if (key.startsWith('custom:')) delete draftBindings[key]
-  }
-  for (const key of Object.keys(draftResults)) {
-    if (key.startsWith('custom:')) delete draftResults[key]
-  }
-  draftCustomDefs.value = []
-  fieldPickerVisible.value = false
-  fieldPickerKeyword.value = ''
-  pickedSampleColumns.value = []
 }
 
 const resetSampleModal = () => {
@@ -563,14 +423,10 @@ const openSampleModal = (sample?: SampleEntry) => {
       skipped: sample.skipped,
     }
     draftExternalData.value = [...sample.externalData]
-    draftCustomDefs.value = (sample.customFields || []).map((d) => ({ ...d, custom: true }))
     for (const d of draftDefs.value) {
       draftBindings[d.key] = sample.bindings[d.key] || ''
     }
-    for (const c of sample.checks) {
-      draftResults[c.key] = c
-    }
-    draftValidation.value = 'success'
+    autoBindDraft()
     draftStep.value = 2
     draftMaxStep.value = 2
   }
@@ -782,7 +638,6 @@ const onModalUploadChange = (_fileList: UploadFile[], fileItem?: UploadFile) => 
   }
   pendingCsv.value = { name: fileItem.name, file }
   draft.value = null
-  resetDraftValidation()
   const seq = ++csvParseSeq
   const reader = new FileReader()
   reader.onload = () => {
@@ -816,13 +671,12 @@ const onModalUploadChange = (_fileList: UploadFile[], fileItem?: UploadFile) => 
 const clearPendingCsv = () => {
   pendingCsv.value = null
   draft.value = null
-  resetDraftValidation()
   uploadKey.value += 1
   csvParseSeq += 1
   draftStep.value = 0
 }
 
-/* ---------- 外数必填字段：自动预填与逐样本校验 ---------- */
+/* ---------- 固定校验字段：自动预填与逐样本校验 ---------- */
 const autoBindDraft = () => {
   const current = draft.value
   if (!current) {
@@ -837,139 +691,10 @@ const autoBindDraft = () => {
 }
 
 const onDraftExternalDataChange = () => {
-  resetDraftValidation()
   for (const d of draftDefs.value) {
     draftBindings[d.key] = ''
   }
   autoBindDraft()
-}
-
-/* ---------- 新增字段：从当前样本表的列中选择 ---------- */
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-const toggleFieldPicker = () => {
-  fieldPickerVisible.value = !fieldPickerVisible.value
-  if (fieldPickerVisible.value) {
-    fieldPickerKeyword.value = ''
-    pickedSampleColumns.value = []
-  }
-}
-
-const closeFieldPicker = () => {
-  fieldPickerVisible.value = false
-  pickedSampleColumns.value = []
-}
-
-const addCustomFields = () => {
-  for (const col of pickedSampleColumns.value) {
-    if (boundSampleColumns.value.includes(col)) {
-      continue
-    }
-    const key = customFieldKey(col)
-    if (draftCustomDefs.value.some((d) => d.key === key)) {
-      continue
-    }
-    draftCustomDefs.value.push({
-      key,
-      label: col,
-      rule: '自定义字段（非空率 ≥ 95%）',
-      re: /\S/,
-      match: [new RegExp(`^${escapeRegExp(col)}$`, 'i')],
-      custom: true,
-    })
-    draftBindings[key] = col
-  }
-  closeFieldPicker()
-  resetDraftValidation()
-}
-
-const removeCustomField = (key: string) => {
-  draftCustomDefs.value = draftCustomDefs.value.filter((d) => d.key !== key)
-  delete draftBindings[key]
-  delete draftResults[key]
-  resetDraftValidation()
-}
-
-const checkSampleColumn = (def: MatchFieldDef, sample: DraftSample, col: string): SampleCheck => {
-  const base = { key: def.key, label: def.label, uid: sample.uid, name: sample.name, col, total: sample.rows.length }
-  if (!sample.columns.includes(col)) {
-    return { ...base, ok: false, hit: 0, errors: ['该列不在样本中'], badRows: [] }
-  }
-  let hit = 0
-  let empty = 0
-  const badRows: string[] = []
-  for (const row of sample.rows) {
-    const v = (row[col] ?? '').trim()
-    if (!v) {
-      empty++
-      continue
-    }
-    if (def.re.test(v)) {
-      hit++
-    } else if (badRows.length < 5) {
-      badRows.push(row.__rowNo)
-    }
-  }
-  if (sample.rows.length && empty === sample.rows.length) {
-    return { ...base, ok: false, hit: 0, errors: ['该列全部为空值'], badRows: [] }
-  }
-  if (hit === 0) {
-    return { ...base, ok: false, hit: 0, errors: [`无一行符合「${def.rule}」，疑似绑错列`], badRows }
-  }
-  const errors: string[] = []
-  if (badRows.length) {
-    errors.push(def.custom ? `${badRows.length} 行为空` : `${badRows.length} 行格式不符`)
-  }
-  if (empty) {
-    errors.push(`${empty} 行为空值`)
-  }
-  const ok = sample.rows.length > 0 && hit / sample.rows.length >= 0.95
-  if (!ok && !errors.length) {
-    errors.push(`格式命中率 ${Math.round((hit / sample.rows.length) * 100)}% 低于 95%`)
-  }
-  return { ...base, ok, hit, errors, badRows }
-}
-
-const validateDraft = async () => {
-  const current = draft.value
-  if (!current) {
-    Message.warning('请先选择样本表或上传 CSV 文件')
-    return
-  }
-  if (!draftExternalData.value.length) {
-    Message.warning('请先选择外部数据')
-    return
-  }
-  const missing = draftDefs.value.filter((d) => !draftBindings[d.key])
-  if (missing.length) {
-    Message.warning(`请匹配必填字段：${missing.map((d) => d.label).join('、')}`)
-    return
-  }
-  validating.value = true
-  draftValidation.value = 'processing'
-  await new Promise((r) => setTimeout(r, 400))
-  const checks = draftDefs.value.map((d) => {
-    const col = draftBindings[d.key]
-    const dup = draftDefs.value.find((x) => x.key !== d.key && draftBindings[x.key] === col)
-    if (dup) {
-      return {
-        key: d.key, label: d.label, uid: current.uid, name: current.name, col, ok: false,
-        hit: 0, total: current.rows.length, errors: [`与「${dup.label}」绑定同一列，不允许重复`], badRows: [] as string[],
-      }
-    }
-    return checkSampleColumn(d, current, col)
-  })
-  draftDefs.value.forEach((d, i) => {
-    draftResults[d.key] = checks[i]
-  })
-  validating.value = false
-  const ok = checks.every((c) => c.ok)
-  draftValidation.value = ok ? 'success' : 'error'
-  if (ok) {
-    Message.success('字段校验通过，可添加该样本')
-  } else {
-    Message.warning('存在未通过的必填字段，请调整后重新校验')
-  }
 }
 
 const confirmSampleModal = async () => {
@@ -981,12 +706,6 @@ const confirmSampleModal = async () => {
   if (!draftExternalData.value.length) {
     Message.warning('请先选择该样本对应的外部数据')
     return
-  }
-  if (draftValidation.value !== 'success') {
-    await validateDraft()
-    if (draftValidation.value !== 'success') {
-      return
-    }
   }
   const editing = editingUid.value
   if (!editing && samples.value.some((s) => s.uid === current.uid)) {
@@ -1004,8 +723,6 @@ const confirmSampleModal = async () => {
     skipped: current.skipped,
     externalData: [...draftExternalData.value],
     bindings: Object.fromEntries(draftDefs.value.map((d) => [d.key, draftBindings[d.key]])),
-    checks: draftDefs.value.map((d) => draftResults[d.key]!).filter((c) => c && c.ok),
-    customFields: draftCustomDefs.value.map((d) => ({ ...d })),
   }
   if (editing) {
     const idx = samples.value.findIndex((s) => s.uid === editing)
@@ -1014,10 +731,10 @@ const confirmSampleModal = async () => {
       return
     }
     samples.value.splice(idx, 1, entry)
-    Message.success(`已更新样本 ${current.name}，外数 ${draftExternalData.value.length} 个，字段校验通过`)
+    Message.success(`已更新样本 ${current.name}，外数 ${draftExternalData.value.length} 个，字段映射已保存`)
   } else {
     samples.value.push(entry)
-    Message.success(`已添加样本 ${current.name}，外数 ${draftExternalData.value.length} 个，字段校验通过`)
+    Message.success(`已添加样本 ${current.name}，外数 ${draftExternalData.value.length} 个，字段映射已保存`)
   }
   sampleModalVisible.value = false
   resetSampleModal()
@@ -1037,33 +754,22 @@ const submitApplication = async () => {
     return
   }
   if (!samples.value.length) {
-    Message.warning('请至少添加一个已完成校验的样本')
+    Message.warning('请至少添加一个样本')
     return
   }
   if (!form.description.trim()) {
     Message.warning('请填写申请说明')
     return
   }
-  const invalid = samples.value.find((s) => s.checks.length === 0 || s.checks.some((c) => !c.ok))
-  if (invalid) {
-    Message.warning(`样本「${invalid.name}」的必填字段尚未校验通过，请删除后重新添加`)
-    return
-  }
 
   submitting.value = true
-  const customDefs = new Map<string, MatchFieldDef>()
-  samples.value.forEach((s) => (s.customFields || []).forEach((d) => customDefs.set(d.key, d)))
-  const bindings = [...PARAM_DEFS, ...customDefs.values()].map((d) => ({
+  const bindings = PARAM_DEFS.map((d) => ({
     key: d.key,
     element: d.label,
-    custom: Boolean(d.custom),
-    requiredBy: allExternalData.value.filter((n) => {
-      const p = externalDataOptions.find((e) => e.name === n)
-      return Boolean(p?.requiredParams.includes(d.key as ParamKey))
-    }),
-    perSample: samples.value.flatMap((s) => s.checks
-      .filter((c) => c.key === d.key)
-      .map((c) => ({ sample: s.name, sampleField: c.col, hitCount: c.hit, total: c.total }))),
+    requiredBy: [...allExternalData.value],
+    perSample: samples.value.flatMap((s) => s.bindings[d.key]
+      ? [{ sample: s.name, sampleField: s.bindings[d.key] }]
+      : []),
   })).filter((b) => b.perSample.length)
   const payload = {
     name: `${selectedAgency.value?.agencyName ?? '—'}-外数离线回溯`,
@@ -1091,7 +797,7 @@ const submitApplication = async () => {
         skipped: s.skipped,
         externalData: s.externalData,
         bindings: s.bindings,
-        checks: s.checks.map((c) => ({ field: c.label, column: c.col, hitCount: c.hit, total: c.total })),
+        checks: [],
       })),
       sampleSummary: { count: samples.value.length, rows: totalSampleRows.value },
       externalData: allExternalData.value.map((n) => {
@@ -1099,9 +805,21 @@ const submitApplication = async () => {
         return { name: n, interfaceId: p?.interfaceId, agency: p?.agency, requiredParams: p?.requiredParams }
       }),
       bindings,
+      validation: {
+        stage: 'pending',
+        note: '字段校验将在任务提交后由后台统一处理',
+        fields: PARAM_DEFS.map((d) => d.label),
+      },
     },
     status: 'approving',
-    currentStage: 'approval',
+    currentStage: 'validation',
+    stages: [
+      { key: 'preparation', title: '样本表准备', status: 'done' },
+      { key: 'validation', title: '样本表校验', status: 'process' },
+      { key: 'approval', title: '审批发起', status: 'wait' },
+      { key: 'execution', title: '回溯执行', status: 'wait' },
+      { key: 'finish', title: '完成', status: 'wait' },
+    ],
   }
   const ok = await store.createService(payload as any)
   submitting.value = false
@@ -1411,58 +1129,15 @@ onMounted(() => {
   margin-bottom: 10px;
 }
 
-.field-picker {
-  margin-bottom: 12px;
-  padding: 10px;
-  border: 1px solid rgb(var(--primary-6));
-  border-radius: 4px;
-  background: var(--color-fill-0);
-}
-
-.field-picker-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.field-picker-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-1);
-}
-
-.field-picker-search {
-  margin-bottom: 8px;
-}
-
-.field-picker-list {
-  max-height: 168px;
-  overflow-y: auto;
-  padding: 4px 6px;
-  border: 1px solid var(--color-neutral-3);
-  border-radius: 3px;
-  background: var(--color-fill-1);
-}
-
-.field-picker-list .arco-checkbox {
-  display: block;
-  margin: 4px 0;
-  font-size: 12px;
-}
-
-.field-picker-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+.draft-sm4-tip {
+  margin-bottom: 10px;
+  color: rgb(var(--primary-6));
 }
 
 .draft-match-head,
 .draft-match-row {
   display: grid;
-  grid-template-columns: 118px 150px minmax(130px, 1fr) 60px;
+  grid-template-columns: 118px 190px minmax(130px, 1fr);
   align-items: center;
   gap: 10px;
 }
@@ -1494,33 +1169,10 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.draft-custom-input {
-  width: 82px;
-}
-
-.draft-row-remove {
-  flex: 0 0 auto;
-  padding: 0 2px;
-}
-
 .draft-rule {
   font-size: 12px;
   color: var(--color-text-3);
   line-height: 1.4;
-}
-
-.draft-check-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-
-.draft-error {
-  margin-top: 6px;
-  font-size: 12px;
-  color: rgb(var(--danger-6));
 }
 
 .draft-tip {

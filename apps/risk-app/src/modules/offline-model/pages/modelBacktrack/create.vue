@@ -111,7 +111,7 @@
 
         <!-- 步骤二：落表目标与场景配置（新增） -->
         <a-collapse-item key="target">
-          <template #header>步骤二：落表目标与场景配置</template>
+          <template #header>步骤二：落表目标与任务配置</template>
           <template #extra>
             <a-tag v-if="stepStatus.s2 === 'done'" color="green" size="small">已完成</a-tag>
             <a-tag v-else color="gray" size="small">待配置</a-tag>
@@ -125,50 +125,21 @@
               </a-radio-group>
             </a-form-item>
 
-            <!-- 落表目标选择（仅标准化模式） -->
-            <a-form-item v-if="landingForm.mode === 'standard'" label="落表目标" extra="一个模型同时写入多模型汇总表与模型标准表（并行写入）">
-              <div class="landing-block">
-                <!-- 多模型汇总表 -->
-                <div class="landing-group">
-                  <a-checkbox v-model="landingForm.summary" @change="onSummaryToggle">
-                    多模型汇总表
-                  </a-checkbox>
-                  <div class="landing-sub" v-if="landingForm.summary">
-                    <a-radio-group v-model="landingForm.summaryType" @change="onSummaryTypeChange">
-                      <a-radio value="general">通用汇总表（含 business_code 字段）</a-radio>
-                      <a-radio value="channel">渠道专属汇总表</a-radio>
-                    </a-radio-group>
-                    <a-select
-                      v-if="landingForm.summaryType === 'channel'"
-                      v-model="landingForm.channelCode"
-                      placeholder="选择具体渠道"
-                      allow-search
-                      style="width: 240px; margin-top: 8px;"
-                    >
-                      <a-option v-for="c in landingChannelOptions" :key="c.value" :value="c.value">{{ c.label }}</a-option>
-                    </a-select>
-                  </div>
-                </div>
-                <!-- 模型标准表 -->
-                <div class="landing-group">
-                  <a-checkbox v-model="landingForm.singleModel" @change="onSingleModelToggle">
-                    模型标准表
-                  </a-checkbox>
-                  <div class="landing-sub" v-if="landingForm.singleModel">
-                    <a-radio-group v-model="landingForm.singleTableType">
-                      <a-radio value="realtime">实时表</a-radio>
-                      <a-radio value="offline">离线表</a-radio>
-                    </a-radio-group>
-                  </div>
-                </div>
-              </div>
-              <!-- 表名预览 -->
-              <div class="landing-table-preview" v-if="landingTableNames.length">
-                <div class="preview-title">将写入以下表：</div>
-                <div class="preview-item" v-for="item in landingTableNames" :key="item.table">
+            <!-- 落表目标（按模型固定：一张汇总表 + 一张标准表） -->
+            <a-form-item
+              v-if="landingForm.mode === 'standard'"
+              label="落表目标"
+              extra="标准化落库按模型固定写入两张治理表：一张多模型汇总表 + 一张模型标准表；不区分实时表/离线表"
+            >
+              <div class="landing-fixed-list">
+                <div class="landing-fixed-item" v-for="item in landingTableNames" :key="item.table">
                   <span class="preview-label">{{ item.label }}</span>
                   <span class="preview-table">{{ item.table }}</span>
+                  <a-tag size="small" color="blue">写入分区 {{ landingPartitionText }}</a-tag>
                 </div>
+              </div>
+              <div class="field-hint" style="margin-top: 6px;">
+                表名由所选模型固定；写入分区为 {{ landingPartitionText }}，任务创建后不可改表。
               </div>
             </a-form-item>
 
@@ -197,17 +168,25 @@
               </div>
             </template>
 
-            <!-- 场景标签 -->
-            <a-form-item label="场景标签" :extra="createMode === CREATE_MODES.PERIODIC ? '周期任务：首次配置选择，后续周期执行沿用' : '临时任务：每次配置时手动选择（仅展示标记，不参与校验）'">
+            <!-- 任务tag -->
+            <a-form-item
+              label="任务tag"
+              :extra="createMode === CREATE_MODES.PERIODIC
+                ? '周期任务：泉州周期跑批按固定周期执行，首次配置选择后沿用'
+                : '单次回溯支持多选任务tag'"
+            >
               <a-select
-                v-model="sceneTags"
-                placeholder="选择场景标签"
+                v-model="taskTags"
+                placeholder="选择任务tag（支持多选）"
                 multiple
                 allow-clear
                 style="width: 100%; max-width: 480px;"
               >
-                <a-option v-for="tag in sceneTagOptions" :key="tag" :value="tag">{{ tag }}</a-option>
+                <a-option v-for="tag in taskTagOptions" :key="tag" :value="tag">{{ tag }}</a-option>
               </a-select>
+              <div v-if="isQuanzhouFixedPeriod" class="field-hint" style="margin-top: 6px;">
+                泉州周期跑批为固定周期：每月 15 日 02:00 执行，周期配置不可修改。
+              </div>
             </a-form-item>
           </a-form>
         </a-collapse-item>
@@ -226,7 +205,7 @@
               <!-- 左：执行频率 -->
               <a-col :span="8">
                 <a-form-item label="执行频率" required>
-                  <a-radio-group v-model="sampleForm.periodicity" style="flex-direction: column; align-items: flex-start;">
+                  <a-radio-group v-model="sampleForm.periodicity" :disabled="isQuanzhouFixedPeriod" style="flex-direction: column; align-items: flex-start;">
                     <a-radio value="daily">每日</a-radio>
                     <a-radio value="weekly">每周</a-radio>
                     <a-radio value="monthly">每月</a-radio>
@@ -246,7 +225,7 @@
                 </a-form-item>
                 <!-- 每月具体日期 -->
                 <a-form-item v-if="sampleForm.periodicity === 'monthly'" label="选择日期" required>
-                  <a-select v-model="sampleForm.monthDays" placeholder="选择日期" multiple allow-clear style="width: 100%;">
+                  <a-select v-model="sampleForm.monthDays" placeholder="选择日期" multiple allow-clear :disabled="isQuanzhouFixedPeriod" style="width: 100%;">
                     <a-option v-for="d in monthDayOptions" :key="d" :value="d">{{ d }}号</a-option>
                   </a-select>
                 </a-form-item>
@@ -255,14 +234,14 @@
               <!-- 中：触发方式 -->
               <a-col :span="8">
                 <a-form-item label="触发方式" required>
-                  <a-radio-group v-model="sampleForm.triggerType" style="flex-direction: column; align-items: flex-start;">
+                  <a-radio-group v-model="sampleForm.triggerType" :disabled="isQuanzhouFixedPeriod" style="flex-direction: column; align-items: flex-start;">
                     <a-radio value="schedule">定时触发</a-radio>
                     <a-radio value="subscribe">订阅袋鼠云任务</a-radio>
                   </a-radio-group>
                 </a-form-item>
                 <!-- 定时配置 -->
                 <a-form-item v-if="sampleForm.triggerType === 'schedule'" label="执行时间">
-                  <a-time-picker v-model="sampleForm.scheduleTime" format="HH:mm" placeholder="选择执行时间" style="width: 100%;" />
+                  <a-time-picker v-model="sampleForm.scheduleTime" format="HH:mm" placeholder="选择执行时间" :disabled="isQuanzhouFixedPeriod" style="width: 100%;" />
                 </a-form-item>
                 <!-- 订阅配置 -->
                 <a-form-item v-if="sampleForm.triggerType === 'subscribe'" label="选择袋鼠云任务">
@@ -355,11 +334,28 @@
               </div>
             </a-form-item>
 
-            <!-- 关联方式选择（新增）：样本表无 flow_id 时自动提示可选 -->
-            <a-form-item label="关联方式" :extra="associationHint">
-              <a-radio-group v-model="associationMethod">
-                <a-radio v-for="m in associationMethods" :key="m.value" :value="m.value">{{ m.label }}</a-radio>
-              </a-radio-group>
+            <!-- 样本表必填字段校验结果 -->
+            <a-form-item v-if="tableInputStatus === 'success'" label="校验结果">
+              <div class="field-validation">
+                <div class="validation-summary">
+                  <a-tag :color="sampleValidationPassed ? 'green' : 'red'">
+                    {{ sampleValidationPassed ? '校验通过' : `缺失 ${missingSampleFields.length} 个字段` }}
+                  </a-tag>
+                  <span>需校验字段：{{ requiredSampleFields.join('、') }}</span>
+                </div>
+                <div class="validation-fields">
+                  <span
+                    v-for="item in sampleFieldValidation"
+                    :key="item.field"
+                    class="validation-field"
+                    :class="item.present ? 'ok' : 'missing'"
+                  >
+                    <icon-check-circle v-if="item.present" />
+                    <icon-close-circle v-else />
+                    {{ item.field }}<template v-if="item.present">（{{ item.type }}）</template><template v-else>（缺失）</template>
+                  </span>
+                </div>
+              </div>
             </a-form-item>
           </a-form>
         </a-collapse-item>
@@ -868,6 +864,13 @@ const tableColumnDefs = [
 ]
 const tableLoading = ref(false)
 const tableInputStatus = ref('')
+const requiredSampleFields = ['cust_id', 'flow_id', 'cert_no', 'mobile', 'name', 'business_code']
+const sampleFieldValidation = computed(() => requiredSampleFields.map((field) => {
+  const col = tableColumns.value.find((c) => c.name === field)
+  return { field, present: !!col, type: col?.type || '' }
+}))
+const missingSampleFields = computed(() => sampleFieldValidation.value.filter((item) => !item.present).map((item) => item.field))
+const sampleValidationPassed = computed(() => tableInputStatus.value === 'success' && missingSampleFields.value.length === 0)
 const requiredMappings = ref([])
 // 来源表字典 / 表类型 / 日期关联锚点（步骤四：关联条件配置）
 const sourceTables = ref([])
@@ -1123,41 +1126,38 @@ const LANDING_MODES = { STANDARD: 'standard', TEMP: 'temp' }
 const landingForm = ref({
   mode: LANDING_MODES.STANDARD,
   summary: true,
-  summaryType: 'general',
-  channelCode: '',
   singleModel: true,
-  singleTableType: 'realtime',
+  partitionField: 'dt',
+  partitionValue: '',
   tempTable: ''
 })
 
-// 根据落库模式与落表目标生成对应表名预览（两种模式互斥，只展示当前模式对应的表）
+// 标准化落库：按模型固定一张汇总表 + 一张模型标准表，不区分实时/离线
 const landingTableNames = computed(() => {
   if (landingForm.value.mode === LANDING_MODES.TEMP) {
     const t = landingForm.value.tempTable?.trim()
     return [{ label: '临时表（不删表，手工回收）', table: t || 'tmp.{待填写临时表名}' }]
   }
-  const names = []
-  if (landingForm.value.summary) {
-    if (landingForm.value.summaryType === 'general') {
-      names.push({ label: '多模型汇总表（通用）', table: 'dw.risk_model_summary' })
-    } else if (landingForm.value.summaryType === 'channel') {
-      const ch = landingForm.value.channelCode
-      names.push({
-        label: '多模型汇总表（渠道专属）',
-        table: ch ? `dw.risk_model_summary_${ch}` : 'dw.risk_model_summary_{待选渠道}'
-      })
-    } else {
-      names.push({ label: '多模型汇总表', table: 'dw.risk_model_summary' })
-    }
-  }
-  if (landingForm.value.singleModel) {
-    const type = landingForm.value.singleTableType
-    if (type) {
-      names.push({ label: '模型标准表', table: `dw.risk_model_single_${type}` })
-    }
-  }
-  return names
+  const modelKey = (modelForm.value.serviceName || 'model')
+    .replace(/[^a-zA-Z0-9_]+/g, '_')
+    .toLowerCase()
+  return [
+    { label: '多模型汇总表', table: 'dw.risk_model_summary' },
+    { label: '模型标准表', table: `dw.risk_model_single_${modelKey}` },
+  ]
 })
+
+// 写入分区：按任务执行日期（单次回溯取建模日期）写入 dt 分区
+const landingPartition = computed(() => {
+  const raw = sampleForm.value.taskStartDate || new Date()
+  const d = raw instanceof Date ? raw : new Date(raw)
+  const datePart = Number.isNaN(d.getTime())
+    ? new Date()
+    : d
+  const value = `${datePart.getFullYear()}${String(datePart.getMonth() + 1).padStart(2, '0')}${String(datePart.getDate()).padStart(2, '0')}`
+  return { field: 'dt', value }
+})
+const landingPartitionText = computed(() => `${landingPartition.value.field}=${landingPartition.value.value}`)
 
 // 切换落库模式：切到临时且无临时表名时自动预置默认名；切回标准化不需要额外处理
 const onLandingModeChange = (val) => {
@@ -1172,44 +1172,24 @@ const fillDefaultTempTable = () => {
   landingForm.value.tempTable = `tmp.risk_model_backtrack_${svc}_${ymd}`
 }
 
-// 场景标签
-const sceneTags = ref([])
-const sceneTagOptions = ref([])
+// 任务tag：泉州周期跑批使用固定周期；单次回溯支持多选
+const taskTags = ref([])
+const taskTagOptions = ref([])
+const QUANZHOU_PERIODIC_TAG = '泉州周期跑批'
+const isQuanzhouFixedPeriod = computed(() =>
+  createMode.value === CREATE_MODES.PERIODIC && taskTags.value.includes(QUANZHOU_PERIODIC_TAG)
+)
+watch(isQuanzhouFixedPeriod, (fixed) => {
+  if (!fixed) return
+  sampleForm.value.periodicity = 'monthly'
+  sampleForm.value.monthDays = ['15']
+  sampleForm.value.triggerType = 'schedule'
+  sampleForm.value.scheduleTime = '02:00'
+}, { immediate: true })
 // 主模型分指定
 const mainScoreField = ref('')
-// 关联方式
-const associationMethod = ref('flow_id')
-const associationMethods = ref([])
-const landingChannelOptions = ref([])
 const requiredFieldDefs = ref([])
-// 关联方式提示：样本表是否含 flow_id
-const hasFlowIdInTable = ref(false)
-const associationHint = computed(() =>
-  hasFlowIdInTable.value
-    ? '样本表含 flow_id 字段，默认 flow_id 关联'
-    : '样本表无 flow_id 字段，建议改用身份证号关联'
-)
 
-// 落表目标交互：勾选/取消 多模型汇总表
-const onSummaryToggle = (val) => {
-  if (val) {
-    if (!landingForm.value.summaryType) landingForm.value.summaryType = 'general'
-  } else {
-    landingForm.value.summaryType = ''
-    landingForm.value.channelCode = ''
-  }
-}
-const onSummaryTypeChange = (val) => {
-  if (val !== 'channel') landingForm.value.channelCode = ''
-}
-// 落表目标交互：勾选/取消 模型标准表
-const onSingleModelToggle = (val) => {
-  if (val) {
-    if (!landingForm.value.singleTableType) landingForm.value.singleTableType = 'realtime'
-  } else {
-    landingForm.value.singleTableType = ''
-  }
-}
 // ============ 回溯任务配置：新增字段 END ============
 
 // 观测配置（时间窗口由样本 SQL 的 dt 条件界定，不在此重复录入）
@@ -1386,14 +1366,16 @@ const handleTableValidate = async () => {
       { name: 'merchant_name', type: 'varchar(100)', comment: '商户名称' },
       { name: 'create_time', type: 'datetime', comment: '创建时间' }
     ],
-    // 含 flow_id / product_id / data_dt 等回溯必填字段的样本表
+    // 含 cust_id / flow_id / cert_no / mobile / name / business_code 等回溯校验字段的样本表
     'dw.risk_sample': [
+      { name: 'cust_id', type: 'varchar(32)', comment: '客户ID' },
       { name: 'flow_id', type: 'varchar(32)', comment: '流水号' },
       { name: 'product_id', type: 'varchar(20)', comment: '产品ID' },
       { name: 'data_dt', type: 'date', comment: '数据日期' },
       { name: 'business_code', type: 'varchar(20)', comment: '业务编码' },
       { name: 'session_number', type: 'varchar(32)', comment: '会话编号' },
       { name: 'cert_no', type: 'varchar(18)', comment: '证件号码', featureType: 'other' },
+      { name: 'name', type: 'varchar(50)', comment: '姓名', featureType: 'other' },
       { name: 'user_id', type: 'bigint', comment: '用户ID', featureType: 'other' },
       { name: 'mobile', type: 'varchar(11)', comment: '手机号', featureType: 'other' },
       { name: 'age', type: 'int', comment: '年龄', featureType: 'other' },
@@ -1409,13 +1391,6 @@ const handleTableValidate = async () => {
     if (cols.length > 0) {
       tableColumns.value = cols
       tableInputStatus.value = 'success'
-      // 关联方式探测：样本表是否含 flow_id
-      hasFlowIdInTable.value = tableColumns.value.some(c => c.name === 'flow_id')
-      if (!hasFlowIdInTable.value) {
-        associationMethod.value = 'cert_no'
-      } else if (associationMethod.value !== 'cert_no') {
-        associationMethod.value = 'flow_id'
-      }
       requiredMappings.value = requiredMappings.value.map(r => {
         const same = tableColumns.value.find(c => c.name === r.name)
         const target = r.target || (same ? same.name : '')
@@ -1512,11 +1487,9 @@ const loadModelFileFormats = async () => {
 }
 loadModelFileFormats()
 
-// 加载回溯配置枚举（场景标签 / 渠道 / 关联字段定义 / 关联方式 / 来源表字典 / 日期关联锚点 / 入参来源字典）
+// 加载回溯配置枚举（任务tag / 必填字段 / 来源表字典 / 日期关联锚点 / 入参来源字典）
 const loadEnumOptions = () => {
-  sceneTagOptions.value = backtrackAPI.getSceneTags() || []
-  landingChannelOptions.value = backtrackAPI.getLandingChannels() || []
-  associationMethods.value = backtrackAPI.getAssociationMethods() || []
+  taskTagOptions.value = backtrackAPI.getTaskTags() || []
   requiredFieldDefs.value = backtrackAPI.getRequiredFieldDefs() || []
   sourceTables.value = backtrackAPI.getSourceTables() || []
   sourceTableTypes.value = backtrackAPI.getSourceTableTypes() || {}
@@ -1601,19 +1574,18 @@ const prefillFromCopy = async (copyFromId) => {
       landingForm.value = {
         mode: cfg.landingForm.mode === LANDING_MODES.TEMP ? LANDING_MODES.TEMP : LANDING_MODES.STANDARD,
         summary: !!cfg.landingForm.summary,
-        summaryType: cfg.landingForm.summaryType || '',
-        channelCode: cfg.landingForm.channelCode || '',
         singleModel: cfg.landingForm.singleModel !== false,
-        singleTableType: cfg.landingForm.singleTableType || (cfg.landingForm.singleModel !== false ? 'realtime' : ''),
+        partitionField: cfg.landingForm.partitionField || 'dt',
+        partitionValue: cfg.landingForm.partitionValue || '',
         tempTable: cfg.landingForm.tempTable || ''
       }
     }
-    // 回填场景标签
-    sceneTags.value = Array.isArray(cfg.sceneTags) ? [...cfg.sceneTags] : []
+    // 回填任务tag（兼容历史 sceneTags）
+    taskTags.value = Array.isArray(cfg.taskTags)
+      ? [...cfg.taskTags]
+      : Array.isArray(cfg.sceneTags) ? [...cfg.sceneTags] : []
     // 回填主模型分
     if (cfg.mainScoreField) mainScoreField.value = cfg.mainScoreField
-    // 回填关联方式
-    if (cfg.associationMethod) associationMethod.value = cfg.associationMethod
 
     if (mode === CREATE_MODES.PERIODIC) {
       sampleForm.value.periodicity = ''
@@ -1812,14 +1784,25 @@ const handleSubmit = async () => {
         dateOffsetDays: isNil(r.dateOffsetDays) ? null : r.dateOffsetDays,
         cacheDays: isNil(r.cacheDays) ? null : r.cacheDays
       })),
-      // 落表目标
-      landingForm: { ...landingForm.value },
-      // 场景标签
-      sceneTags: [...sceneTags.value],
+      // 落表目标：按模型固定表 + 写入分区
+      landingForm: {
+        ...landingForm.value,
+        partitionField: landingPartition.value.field,
+        partitionValue: landingPartition.value.value,
+        summary: true,
+        singleModel: true,
+      },
+      landingTables: landingTableNames.value.map((item) => ({ ...item })),
+      // 任务tag（单次回溯支持多选）
+      taskTags: [...taskTags.value],
       // 主模型分指定
       mainScoreField: mainScoreField.value,
-      // 关联方式
-      associationMethod: associationMethod.value,
+      // 样本表字段校验结果
+      sampleValidation: {
+        requiredFields: [...requiredSampleFields],
+        missingFields: [...missingSampleFields.value],
+        passed: sampleValidationPassed.value,
+      },
       periodicity: sampleForm.value.periodicity,
       weekDays: sampleForm.value.weekDays || [],
       monthDays: sampleForm.value.monthDays || [],
@@ -1925,6 +1908,36 @@ const handleCancel = () => {
 .field-status.success { color: rgb(var(--green-6)); }
 .field-status.error { color: rgb(var(--red-6)); }
 .field-hint { color: var(--color-text-3); font-size: 12px; }
+.field-validation {
+  background: var(--color-fill-relaxed);
+  border: 1px solid var(--color-neutral-3);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.validation-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--color-text-2);
+  margin-bottom: 8px;
+}
+.validation-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.validation-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: monospace;
+}
+.validation-field.ok { background: rgb(var(--green-1)); color: rgb(var(--green-6)); }
+.validation-field.missing { background: rgb(var(--red-1)); color: rgb(var(--red-6)); }
 .model-source-hint { margin-top: 4px; }
 
 /* 模型产物文件 */
@@ -2014,28 +2027,20 @@ const handleCancel = () => {
 /* select option 类型 */
 .col-type { color: var(--color-text-3); font-size: 12px; margin-left: 6px; }
 
-/* 落表目标选择 */
-.landing-block {
+/* 标准化落库：固定两张表 */
+.landing-fixed-list {
   display: flex;
-  flex-direction: row;
-  gap: 16px;
+  flex-direction: column;
+  gap: 8px;
 }
-.landing-group {
-  flex: 1;
-  min-width: 0;
-  padding: 12px 16px;
+.landing-fixed-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
   background: var(--color-fill-1);
   border: 1px solid var(--color-neutral-3);
   border-radius: 6px;
-}
-.landing-sub {
-  margin-top: 8px;
-  padding-left: 28px;
-}
-.landing-sub .arco-radio-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 /* 表名预览 */

@@ -147,11 +147,9 @@ export const backtrackAPI = {
     return Promise.resolve(mockAPI.createResponse(result))
   },
 
-  // 回溯配置相关枚举（场景标签 / 渠道 / 必填字段 / 关联方式）
-  getSceneTags: () => mockAPI.backtrack.SCENE_TAGS,
-  getLandingChannels: () => mockAPI.backtrack.LANDING_CHANNELS,
+  // 回溯配置相关枚举（任务tag / 必填字段）
+  getTaskTags: () => mockAPI.backtrack.TASK_TAGS,
   getRequiredFieldDefs: () => mockAPI.backtrack.REQUIRED_FIELD_DEFS,
-  getAssociationMethods: () => mockAPI.backtrack.ASSOCIATION_METHODS,
   // 步骤四必填字段映射：来源表字典、表类型、日期关联锚点及派生 helper
   getSourceTableTypes: () => mockAPI.backtrack.SOURCE_TABLE_TYPES,
   getSourceTables: () => mockAPI.backtrack.BACKTRACK_SOURCE_TABLES,

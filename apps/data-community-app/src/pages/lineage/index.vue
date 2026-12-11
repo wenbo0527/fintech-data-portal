@@ -22,6 +22,9 @@
       </div>
     </div>
 
+    <a-alert v-if="lineageHint" type="info" :show-icon="false" style="margin-bottom: 12px">
+      <template #title>{{ lineageHint }}</template>
+    </a-alert>
     <div class="graph-wrapper">
       <LineageGraph 
         :table-name="currentTableName" 
@@ -34,7 +37,7 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { IconSearch } from '@arco-design/web-vue/es/icon'
 import LineageGraph from './components/LineageGraph.vue'
@@ -42,9 +45,16 @@ import LineageGraph from './components/LineageGraph.vue'
 const router = useRouter()
 const route = useRoute()
 
-// 支持 ?table=xxx 预置查询表名（表详情页血缘 Tab「血缘分析页打开」入口携带）
+// 支持 ?table=xxx 预置表名，以及搜索结果带入的 ?from=xxx&to=yyy 权威边
+const queryFrom = computed(() => String(route.query.from || ''))
+const queryTo = computed(() => String(route.query.to || ''))
+const lineageHint = computed(() => queryFrom.value && queryTo.value
+  ? `已按统一搜索带入的血缘边定位：${queryFrom.value} → ${queryTo.value}（数据来自权威表目录）`
+  : '')
+
+const initialTable = queryTo.value || String(route.query.table || queryFrom.value || 'dim_user')
 const form = reactive({
-  tableName: String(route.query.table || 'dim_user'),
+  tableName: initialTable,
   layers: 1,
   dataTypes: [],
   onlyFailed: false
@@ -54,6 +64,14 @@ const currentTableName = ref(form.tableName)
 const currentLayers = ref(form.layers)
 const currentDataTypes = ref(form.dataTypes)
 const currentOnlyFailed = ref(form.onlyFailed)
+
+watch([queryFrom, queryTo, () => route.query.table], (values) => {
+  const next = String(values[1] || values[2] || values[0] || '')
+  if (next) {
+    form.tableName = next
+    currentTableName.value = next
+  }
+})
 
 const goBack = () => {
   router.push('/discovery')

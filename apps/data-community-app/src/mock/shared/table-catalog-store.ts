@@ -787,6 +787,19 @@ export const TableCatalogStore = {
     return { ok: true, message: '元数据已保存' }
   },
 
+  /** 字段级元数据更新：在线表只改元数据、不改表结构，因此不走 updateMeta 的表级拦截 */
+  updateFieldMeta(tableId: string, fieldName: string, patch: Record<string, unknown>, actor = '数据工程师'): { ok: boolean; message: string } {
+    const t = tables.value.find(x => x.tableId === tableId)
+    if (!t) return { ok: false, message: '表不存在' }
+    const f = t.fields.find(x => x.name === fieldName)
+    if (!f) return { ok: false, message: `字段 ${fieldName} 不存在` }
+    Object.assign(f, patch)
+    t.history.unshift({ ts: nowStr(), action: '字段元数据更新', actor })
+    t.changeLog.unshift({ ts: nowStr(), type: '元数据变更', desc: `更新字段 ${fieldName} 的元数据`, actor })
+    persist()
+    return { ok: true, message: '字段元数据已保存' }
+  },
+
   /** 提交上线申请：执行 5 项检查，硬性不过则拦截 */
   submitForReview(tableId: string, actor = '数据工程师'): { ok: boolean; checks: ReviewCheck[]; message: string } {
     const t = tables.value.find(x => x.tableId === tableId)

@@ -1,0 +1,32 @@
+id: get_lineage
+version: 1.0.0
+title: 查询数据血缘
+description: 按表或字段查询上下游血缘链路，支持多度展开与递归影响分析；数据来自 lineage-server 的表级/字段级血缘仓库。
+layer: L1
+primitive: tool
+requiredScopes:
+  - lineage:read
+owner: data-governance
+dryRun: false
+audit: read
+handler: lineage-server/LineageRepository.query
+knowledgeRefs:
+  - 'lineage://{asset}'
+  - 'knowledge://kb-metric-vs-query'
+whenToUse: 员工询问某张表/某个字段的上游来源、下游去向、影响范围、加工逻辑时使用；需要看表结构/口径时用 get_table_metadata。
+whenNotToUse:
+  - 查询指标数值或趋势
+  - 查询表的字段清单与业务口径
+  - 修改血缘关系
+examples:
+  - utterance: dim_user 这张表的数据从哪来
+    args:
+      asset: dim_user
+      direction: upstream
+      depth: 2
+  - utterance: 改 dim_user.user_id 会影响哪些下游
+    args:
+      asset: dim_user.user_id
+      direction: impact
+      depth: 3
+deprecated: false

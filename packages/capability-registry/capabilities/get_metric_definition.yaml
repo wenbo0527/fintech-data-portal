@@ -1,0 +1,25 @@
+id: get_metric_definition
+version: 1.0.0
+title: 查询指标口径
+description: 按指标 code 返回指标定义、口径与别名，数据来自 semantic-contract。
+layer: L1
+primitive: tool
+requiredScopes:
+  - metric:read
+owner: data-governance
+dryRun: false
+audit: read
+handler: semantic-contract/metrics.getByCode
+knowledgeRefs:
+  - 'metric://{code}'
+  - 'faq://kb-metric-vs-query'
+  - 'knowledge://kb-caliber-difference'
+whenToUse: 员工询问指标口径、定义、别名或计算规则时使用；需要指标数值时改用 query_metrics。
+whenNotToUse:
+  - 查询指标数值趋势
+  - 查询物理表字段信息
+examples:
+  - utterance: 活跃用户的口径是什么
+    args:
+      code: active_user
+deprecated: false

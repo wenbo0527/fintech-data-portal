@@ -503,7 +503,7 @@ export const logApi = {
 // 搜索 API
 export const searchApi = {
   // 全文搜索 —— 覆盖数据资源（表）、数据资产（指标）、业务要素（域/实体/要素）
-  search: (keyword: string, _params?: Partial<QueryParams>): Promise<ApiResponse<{
+  search: async (keyword: string, _params?: Partial<QueryParams>): Promise<ApiResponse<{
     tables: any[]
     concepts: { domains: any[]; entities: any[]; elements: any[] }
     metrics: any[]
@@ -511,85 +511,15 @@ export const searchApi = {
     total: number
   }>> => {
     if (USE_MOCK) {
-      // 延迟导入避免循环依赖
-      return Promise.all([
-        import('@/mock/shared/metadata-store'),
-        import('@/mock/shared/business-concept-store'),
-        import('@/mock-dca/metrics'),
-        import('@/mock-dca/external-resources')
-      ]).then(([{ MetadataStore }, { BusinessConceptStore }, { metrics }, { externalResources }]) => {
-        const lowerKeyword = keyword.toLowerCase()
-
-        // 1. 搜索物理表（数据资源）
-        const allTables = MetadataStore.getTables()
-        let matchedTables = allTables.filter(t =>
-          t.name.toLowerCase().includes(lowerKeyword) ||
-          (t.description && t.description.toLowerCase().includes(lowerKeyword)) ||
-          (t.domain && t.domain.toLowerCase().includes(lowerKeyword)) ||
-          (t.tags && t.tags.some((tag: string) => tag.toLowerCase().includes(lowerKeyword)))
-        )
-
-        // sourceType 筛选：区分 HIVE 数据仓库表 vs 业务系统源表
-        const sourceType = (_params as any)?.sourceType
-        if (sourceType) {
-          matchedTables = matchedTables.filter(t => t.sourceType === sourceType)
-        }
-
-        // 2. 搜索业务概念（业务要素：域/实体/要素）
-        const matchedDomains = BusinessConceptStore.getDomains().filter(d =>
-          d.name.includes(keyword) || d.description.includes(keyword)
-        )
-        const matchedEntities = BusinessConceptStore.getEntities().filter(e =>
-          e.name.includes(keyword) || e.description.includes(keyword)
-        )
-        const matchedElements = BusinessConceptStore.getElements().filter(e =>
-          e.name.includes(keyword)
-        )
-
-        // 3. 搜索指标（数据资产）
-        const matchedMetrics = metrics.filter(m =>
-          m.name.toLowerCase().includes(lowerKeyword) ||
-          (m.businessDefinition && m.businessDefinition.toLowerCase().includes(lowerKeyword)) ||
-          (m.category && m.category.toLowerCase().includes(lowerKeyword)) ||
-          (m.businessDomain && m.businessDomain.toLowerCase().includes(lowerKeyword))
-        )
-
-        // 4. 关联查询：通过命中的概念反查物理表
-        const relatedTableNames = new Set<string>()
-        matchedEntities.forEach(e => {
-          BusinessConceptStore.getEntityRelatedTables(e.code).forEach(t => relatedTableNames.add(t.name))
-        })
-        matchedElements.forEach(e => {
-          if (e.relatedResource?.table) {relatedTableNames.add(e.relatedResource.table)}
-        })
-        const allTablesMap = new Map(allTables.map(t => [t.name, t]))
-        const finalTables = [...matchedTables]
-        relatedTableNames.forEach(tableName => {
-          if (!finalTables.find(ft => ft.name === tableName)) {
-            const table = allTablesMap.get(tableName)
-            if (table) {finalTables.push(table)}
-          }
-        })
-
-        // 5. 搜索外部数据(三方数据源)
-        const matchedExternal = externalResources.filter(e =>
-          e.dataName.toLowerCase().includes(lowerKeyword) ||
-          e.supplier.toLowerCase().includes(lowerKeyword) ||
-          e.interfaceId.toLowerCase().includes(lowerKeyword) ||
-          e.dataType.toLowerCase().includes(lowerKeyword)
-        )
-
-        return mockDelay(mockOk({
-          tables: finalTables,
-          concepts: {
-            domains: matchedDomains,
-            entities: matchedEntities,
-            elements: matchedElements
-          },
-          metrics: matchedMetrics,
-          external: matchedExternal,
-          total: finalTables.length + matchedDomains.length + matchedEntities.length + matchedElements.length + matchedMetrics.length + matchedExternal.length
-        }))
+      // 统一收敛到 search-shim：表侧唯一读权威表目录，避免旧 MetadataStore 口径冲突
+      const { searchApi: unifiedSearch } = await import('@/api/search-shim')
+      const { data } = await unifiedSearch.search(keyword)
+      return mockOk({
+        tables: data.tables,
+        concepts: data.concepts,
+        metrics: data.metrics,
+        external: data.external,
+        total: data.total
       })
     }
     const queryParams = { keyword, ..._params }

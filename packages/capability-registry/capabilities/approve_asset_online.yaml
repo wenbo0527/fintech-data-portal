@@ -1,0 +1,30 @@
+id: approve_asset_online
+version: 1.0.0
+title: 审核资产上线
+description: 数据管理员审核「审核中」的资产：通过则上线，驳回需填写至少 5 字原因。默认 dryRun 仅预览，关闭 dryRun 必须 confirmed=true。
+layer: L4
+primitive: tool
+requiredScopes:
+  - permission:write
+owner: data-governance
+dryRun: true
+audit: write
+handler: asset-lifecycle-server/AssetLifecycleRepository.review
+knowledgeRefs:
+  - 'asset://{assetId}'
+whenToUse: 数据管理员明确要求通过或驳回某上线申请时使用；AI 不得自行决定审核结果，必须 human-in-the-loop。
+whenNotToUse:
+  - 提交上线申请（用 request_asset_online）
+  - 下线已上线资产（用 offline_asset）
+  - 普通员工查询审核进度（用 get_table_metadata）
+examples:
+  - utterance: 审核通过 dws_user_value 的上线申请
+    args:
+      assetId: dws_user_value
+      decision: approve
+  - utterance: 驳回上线申请 原因是血缘缺失需补齐
+    args:
+      assetId: dws_user_value
+      decision: reject
+      reason: 血缘缺失需补齐
+deprecated: false

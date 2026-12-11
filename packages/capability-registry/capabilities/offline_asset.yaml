@@ -1,0 +1,26 @@
+id: offline_asset
+version: 1.0.0
+title: 下线资产
+description: 将已上线资产下线到「已下线」状态。自动检查下游在线资产与在线服务，有引用必须 force=true 二次确认。默认 dryRun 仅预览，关闭 dryRun 必须 confirmed=true。
+layer: L4
+primitive: tool
+requiredScopes:
+  - quality:write
+owner: data-platform
+dryRun: true
+audit: write
+handler: asset-lifecycle-server/AssetLifecycleRepository.offline
+knowledgeRefs:
+  - 'asset://{assetId}'
+  - 'lineage://{assetId}'
+whenToUse: 员工明确要求下架/停用某资产时使用；下线前应先看影响面，确认无下游引用或已获授权。
+whenNotToUse:
+  - 归档/逻辑删除资产
+  - 查询资产下游影响（用 get_lineage）
+  - 只检查是否可上线（用 check_asset_readiness）
+examples:
+  - utterance: 下线 dim_user 这张表
+    args:
+      assetId: dim_user
+      force: false
+deprecated: false

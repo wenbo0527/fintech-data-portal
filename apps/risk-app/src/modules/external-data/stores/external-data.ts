@@ -23,6 +23,200 @@ function writeServiceOverlay(list: any[]) {
   try { localStorage.setItem(SERVICE_RECORDS_KEY, JSON.stringify(list)) } catch { /* 忽略存储不可用 */ }
 }
 
+/**
+ * 任务列表精选演示数据：3 条即可覆盖「审批中 / 已完成 / 执行中」，
+ * 离线回溯工单带有基础信息、费用快参考与落库信息，在线任务保留申请内容供对照。
+ * 不写 localStorage，刷新后与档案、服务记录里的确定性种子保持一致。
+ */
+const demoServiceApplicationsMock: any[] = [
+  {
+    id: 'SVC-DEMO-OFF-001',
+    backid: 'BACK20261208001',
+    name: '百行征信有限公司-外数离线回溯（审批中）',
+    serviceType: '外数离线回溯申请',
+    relatedProduct: ['朴道小额反欺诈', '京东盘古分', '度小满定制分', '学信网', '字节17176'],
+    relatedProductIds: ['IF-0003', 'IF-0012', 'IF-0015', 'IF-0021', 'IF-0022'],
+    description: '两批历史样本离线回溯：核验字段可用性并对比外数回落结果。',
+    status: 'approving',
+    currentStage: 'approval',
+    creator: '赵敏',
+    createdAt: '2026-12-08T09:20:00.000Z',
+    completedAt: '',
+    sampleCount: 1001000,
+    applyData: {
+      agency: { id: 'AG-001', name: '百行征信有限公司', code: 'BH', licenseNo: 'JC证-JXKP-2023-0001' },
+      samples: [
+        {
+          kind: 'library', name: 'database.ws_table1', database: 'dw_ods', table: 'ods_ext_retro_online_std',
+          rows: 1000000, columns: 29, skipped: 0,
+          externalData: ['朴道小额反欺诈', '京东盘古分', '度小满定制分'],
+          bindings: { name: 'cust_name', mobile: 'mobile', certNo: 'cert_no' },
+          checks: [
+            { field: '姓名', column: 'cust_name', hitCount: 998000, total: 1000000 },
+            { field: '手机号', column: 'mobile', hitCount: 1000000, total: 1000000 },
+            { field: '身份证号', column: 'cert_no', hitCount: 999500, total: 1000000 },
+          ],
+        },
+        {
+          kind: 'library', name: 'database.ws_table2', database: 'dw_ods', table: 'ods_ext_retro_batch_std',
+          rows: 1000000, columns: 28, skipped: 0,
+          externalData: ['学信网', '字节17176'],
+          bindings: { name: 'cust_name', certNo: 'cert_no' },
+          checks: [
+            { field: '姓名', column: 'cust_name', hitCount: 980, total: 1000 },
+            { field: '身份证号', column: 'cert_no', hitCount: 1000, total: 1000 },
+          ],
+        },
+      ],
+      sampleSummary: { count: 2, rows: 1001000 },
+      externalData: [
+        { name: '朴道小额反欺诈', interfaceId: 'IF-0003', agency: '朴道', source: '朴道', unitPrice: 0.01, requiredParams: ['mobile', 'certNo'] },
+        { name: '京东盘古分', interfaceId: 'IF-0012', agency: '京东', source: '京东', unitPrice: 0.15, requiredParams: ['mobile', 'certNo'] },
+        { name: '度小满定制分', interfaceId: 'IF-0015', agency: '腾讯', source: '腾讯', unitPrice: 0.02, requiredParams: ['name', 'certNo'] },
+        { name: '学信网', interfaceId: 'IF-0021', agency: '学信网', source: '学信网', unitPrice: 0.01, requiredParams: ['name', 'certNo'] },
+        { name: '字节17176', interfaceId: 'IF-0022', agency: '字节', source: '字节', unitPrice: 0.02, requiredParams: ['name', 'certNo'] },
+      ],
+      approval: {
+        workOrderNo: 'WO-OFF-20261208-001',
+        status: '审批中',
+        nodes: [
+          { title: '工单信息与费用确认', role: '提交人', assignee: '赵敏', status: '完成', time: '2026-12-08 09:20:00', comment: '' },
+          { title: '团队审批（费用审核）', role: '费用审核人', assignee: '王莉', status: '进行中', time: '', comment: '请快速推进。请快速推进。请快速推进' },
+          { title: '邮件外发', role: '系统', assignee: '系统自动处理', status: '待审批', time: '', comment: '' },
+        ],
+        email: {
+          contacts: ['pd_003@pd.com', '123@pd.com'],
+          cc: 'pd-risk@pd.com',
+          path: '/data/external_backtrack/BACK20261208001/',
+          subject: '【外数离线回溯】WO-OFF-20261208-001 样本外发确认',
+          body: '您好，\n本次外数离线回溯外发文件已保存至整体路径：/data/external_backtrack/BACK20261208001/\n\n关联外数：朴道小额反欺诈、京东盘古分、度小满定制分、学信网、字节17176\n样本数：2 个；外发有效样本量合计：1,001,000 条\n\n样本数据 database.ws_table1：外发有效样本量 1,000,000 条，关联外数 朴道小额反欺诈、京东盘古分、度小满定制分。\n样本数据 database.ws_table2：外发有效样本量 1,000 条，关联外数 学信网、字节17176。\n\n请按上述外数与有效样本量进行回溯处理。',
+        },
+        samples: [
+          { name: 'database.ws_table1', externalData: '朴道小额反欺诈、京东盘古分、度小满定制分', agency: '百行', validRows: 1000000, totalRows: 1000000 },
+          { name: 'database.ws_table2', externalData: '学信网、字节17176', agency: '百行', validRows: 1000, totalRows: 1000000 },
+        ],
+        fees: [
+          { sampleName: 'database.ws_table1', externalData: '朴道小额反欺诈', source: '朴道', unitPrice: 0.01 },
+          { sampleName: 'database.ws_table1', externalData: '京东盘古分', source: '京东', unitPrice: 0.15 },
+          { sampleName: 'database.ws_table1', externalData: '度小满定制分', source: '腾讯', unitPrice: 0.02 },
+          { sampleName: 'database.ws_table2', externalData: '学信网', source: '学信网', unitPrice: 0.01 },
+          { sampleName: 'database.ws_table2', externalData: '字节17176', source: '字节', unitPrice: 0.02 },
+        ],
+        storage: {
+          samples: [
+            { name: 'database.ws_table1', kind: '样本库表', rows: 1000000, columns: 29, status: '已外发' },
+            { name: 'database.ws_table2', kind: '样本库表', rows: 1000000, columns: 28, status: '待外发' },
+          ],
+          externalData: [
+            { name: '朴道小额反欺诈', source: '朴道', interfaceId: 'IF-0003', unitPrice: 0.01 },
+            { name: '京东盘古分', source: '京东', interfaceId: 'IF-0012', unitPrice: 0.15 },
+            { name: '度小满定制分', source: '腾讯', interfaceId: 'IF-0015', unitPrice: 0.02 },
+            { name: '学信网', source: '学信网', interfaceId: 'IF-0021', unitPrice: 0.01 },
+            { name: '字节17176', source: '字节', interfaceId: 'IF-0022', unitPrice: 0.02 },
+          ],
+          checks: [
+            { item: '必填字段命中率', result: '通过', detail: '姓名 99.8% / 手机号 100% / 身份证号 99.95%' },
+            { item: '样本外发行数', result: '通过', detail: '外发 1,001,000 行，与申请样本一致' },
+            { item: '外数回落行数', result: '待检查', detail: 'table2 尚未执行外发，等待审批通过后校验' },
+          ],
+          files: [
+            { name: 'BACK20261208001_外发回溯文件.zip', rows: 1000000, time: '2026-12-08 11:12:40', status: '已生成' },
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: 'SVC-DEMO-OFF-002',
+    backid: 'BACK20261206002',
+    name: '百行征信有限公司-外数离线回溯（已完成）',
+    serviceType: '外数离线回溯申请',
+    relatedProduct: ['百行-信用评分标准版'],
+    relatedProductIds: ['IF-0002'],
+    description: '信用评分历史回溯已完成外发与回落校验。',
+    status: 'completed',
+    currentStage: 'collection',
+    creator: '陈昊',
+    createdAt: '2026-12-06T02:40:00.000Z',
+    completedAt: '2026-12-07T03:15:00.000Z',
+    sampleCount: 50000,
+    applyData: {
+      agency: { id: 'AG-001', name: '百行征信有限公司', code: 'BH', licenseNo: 'JC证-JXKP-2023-0001' },
+      samples: [{
+        kind: 'upload', name: 'BH_RETRO_1206.csv', rows: 50000, columns: 6, skipped: 0,
+        externalData: ['百行-信用评分标准版'],
+        bindings: { mobile: 'mobile', certNo: 'cert_no' },
+        checks: [
+          { field: '手机号', column: 'mobile', hitCount: 50000, total: 50000 },
+          { field: '身份证号', column: 'cert_no', hitCount: 49980, total: 50000 },
+        ],
+      }],
+      sampleSummary: { count: 1, rows: 50000 },
+      externalData: [{ name: '百行-信用评分标准版', interfaceId: 'IF-0002', agency: '百行', source: '百行', unitPrice: 0.02, requiredParams: ['mobile', 'certNo'] }],
+      approval: {
+        workOrderNo: 'WO-OFF-20261206-002',
+        status: '已通过',
+        nodes: [
+          { title: '工单信息与费用确认', role: '提交人', assignee: '陈昊', status: '完成', time: '2026-12-06 10:40:00', comment: '' },
+          { title: '团队审批（费用审核）', role: '费用审核人', assignee: '王莉', status: '完成', time: '2026-12-06 14:05:18', comment: '费用与样本量核对一致，同意外发' },
+          { title: '邮件外发', role: '系统', assignee: '系统自动处理', status: '完成', time: '2026-12-07 11:15:00', comment: '' },
+        ],
+        email: {
+          contacts: ['chenhao@pd.com'],
+          cc: 'pd-risk@pd.com',
+          path: '/data/external_backtrack/BACK20261206002/',
+          subject: '【外数离线回溯】WO-OFF-20261206-002 样本外发确认',
+          body: '您好，\n本次外数离线回溯外发文件已保存至整体路径：/data/external_backtrack/BACK20261206002/\n\n关联外数：百行-信用评分标准版\n样本数：1 个；外发有效样本量合计：49,980 条\n\n样本数据 BH_RETRO_1206.csv：外发有效样本量 49,980 条，关联外数 百行-信用评分标准版。\n\n请按上述外数与有效样本量进行回溯处理。',
+        },
+        samples: [
+          { name: 'BH_RETRO_1206.csv', externalData: '百行-信用评分标准版', agency: '百行', validRows: 49980, totalRows: 50000 },
+        ],
+        fees: [
+          { sampleName: 'BH_RETRO_1206.csv', externalData: '百行-信用评分标准版', source: '百行', unitPrice: 0.02 },
+        ],
+        storage: {
+          samples: [{ name: 'BH_RETRO_1206.csv', kind: 'CSV', rows: 50000, columns: 6, status: '已落库' }],
+          externalData: [{ name: '百行-信用评分标准版', source: '百行', interfaceId: 'IF-0002', unitPrice: 0.02 }],
+          checks: [
+            { item: '必填字段命中率', result: '通过', detail: '手机号 100% / 身份证号 99.96%' },
+            { item: '样本外发行数', result: '通过', detail: '外发 50,000 行' },
+            { item: '外数回落行数', result: '通过', detail: '回落 50,000 行，无差异' },
+          ],
+          files: [{ name: 'BACK20261206002_外发回溯文件.zip', rows: 50000, time: '2026-12-07 11:15:00', status: '已生成' }],
+        },
+      },
+    },
+  },
+  {
+    id: 'SVC-DEMO-ON-001',
+    name: '钱塘征信有限公司-外数在线调用（执行中）',
+    serviceType: '在线批量调用',
+    relatedProduct: ['钱塘-企业征信画像'],
+    relatedProductIds: ['IF-0007'],
+    description: '企业征信画像在线调用，按企业名称与证件号批量查询。',
+    status: 'executing',
+    currentStage: 'execution',
+    creator: '孙浩',
+    createdAt: '2026-12-08T01:10:00.000Z',
+    completedAt: '',
+    sampleCount: 80,
+    applyData: {
+      agency: { id: 'AG-003', name: '钱塘征信有限公司', code: 'QT', licenseNo: 'JC证-JXKP-2021-0018' },
+      samples: [{
+        kind: 'upload', name: 'QT_ONLINE_1208.csv', rows: 80, columns: 5, skipped: 0,
+        externalData: ['钱塘-企业征信画像'],
+        bindings: { name: 'cust_name', certNo: 'cert_no' },
+        checks: [
+          { field: '姓名', column: 'cust_name', hitCount: 78, total: 80 },
+          { field: '身份证号', column: 'cert_no', hitCount: 80, total: 80 },
+        ],
+      }],
+      sampleSummary: { count: 1, rows: 80 },
+      externalData: [{ name: '钱塘-企业征信画像', interfaceId: 'IF-0007', agency: '钱塘征信有限公司', source: '钱塘', unitPrice: 0.01, requiredParams: ['name', 'certNo'] }],
+    },
+  },
+]
+
 export interface Pagination { page: number; pageSize: number; total: number }
 export interface EvaluationReport { id: string | number; supplier?: string; reportType?: string; status?: string; createdAt?: string; score?: number; title?: string }
 export interface EvaluationDetail { id: string | number; title?: string; status?: string; score?: number; content?: unknown; fields?: Record<string, unknown> }
@@ -224,7 +418,7 @@ export const useExternalDataStore = defineStore('externalData', {
         if (!this.products.length) await this.fetchProducts()
         const now = Date.now()
         /** 每个档案各生成一条在线调用 + 一条离线回溯，日期/条数按索引确定性派生，刷新不跳变 */
-        const seed = (this.products || []).flatMap((p: any, idx: number) => {
+        const seed = (this.products || []).slice(0, 3).flatMap((p: any, idx: number) => {
           const createdAt = new Date(now - (idx + 1) * 24 * 60 * 60 * 1000).toISOString()
           const configs = [
             {
@@ -240,29 +434,35 @@ export const useExternalDataStore = defineStore('externalData', {
               description: `${p.name} 离线回溯申请：回溯历史样本用于特征衍生与效果评估。`,
             },
           ]
-          return configs.map((cfg, i) => ({
-            id: `SVC-${p.productCode || p.id || idx + 1}-${i}`,
-            name: `${p.name}-${cfg.label}`,
-            serviceType: cfg.serviceType,
-            relatedProduct: p.name || `外数产品-${idx + 1}`,
-            // 稳定锚点：展示名可能改，productCode/id/接口号才是与外数档案的关联键
-            relatedProductId: String(p.productCode || p.id || ''),
-            relatedProductIds: [p.id, p.productCode, p.interfaceNo].filter(Boolean).map(String),
-            description: cfg.description,
-            status: cfg.status,
-            creator: ['张三', '李四', '王五'][idx % 3],
-            createdAt: new Date(new Date(createdAt).getTime() - i * 6 * 60 * 60 * 1000).toISOString(),
-            completedAt: cfg.status === 'completed' ? new Date(now - (idx + 1) * 12 * 60 * 60 * 1000).toISOString() : '',
-            sampleCount: cfg.sampleCount,
-            applyData: { sampleSummary: { count: 1, rows: cfg.sampleCount } },
-          }))
+          return configs.map((cfg, i) => {
+            const itemCreatedAt = new Date(new Date(createdAt).getTime() - i * 6 * 60 * 60 * 1000).toISOString()
+            return {
+              id: `SVC-${p.productCode || p.id || idx + 1}-${i}`,
+              name: `${p.name}-${cfg.label}`,
+              serviceType: cfg.serviceType,
+              backid: cfg.serviceType === '外数离线回溯申请'
+                ? `BACK${itemCreatedAt.slice(0, 10).replace(/-/g, '')}${String(idx + 1).padStart(3, '0')}`
+                : '',
+              relatedProduct: p.name || `外数产品-${idx + 1}`,
+              // 稳定锚点：展示名可能改，productCode/id/接口号才是与外数档案的关联键
+              relatedProductId: String(p.productCode || p.id || ''),
+              relatedProductIds: [p.id, p.productCode, p.interfaceNo].filter(Boolean).map(String),
+              description: cfg.description,
+              status: cfg.status,
+              creator: ['张三', '李四', '王五'][idx % 3],
+              createdAt: itemCreatedAt,
+              completedAt: cfg.status === 'completed' ? new Date(now - (idx + 1) * 12 * 60 * 60 * 1000).toISOString() : '',
+              sampleCount: cfg.sampleCount,
+              applyData: { sampleSummary: { count: 1, rows: cfg.sampleCount } },
+            }
+          })
         })
-        this.services = [...readServiceOverlay(), ...seed]
+        this.services = [...readServiceOverlay(), ...demoServiceApplicationsMock.map((s) => ({ ...s })), ...seed]
       } catch (e: any) {
         this.error = e?.message ?? '获取服务列表失败'
       }
     },
-    async createService(payload: { name: string; serviceType?: string; description?: string; relatedProduct?: string | string[]; relatedProductId?: string; relatedProductIds?: string[]; status?: string; sampleCount?: number; completedAt?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[] }) {
+    async createService(payload: { name: string; serviceType?: string; description?: string; relatedProduct?: string | string[]; relatedProductId?: string; relatedProductIds?: string[]; status?: string; sampleCount?: number; completedAt?: string; accompanyPlan?: any; workflow?: any; templateKey?: string; templateTitle?: string; applyData?: any; currentStage?: string; stages?: any[]; backid?: string }) {
       this.error = null
       try {
         if (!this.products.length) await this.fetchProducts()
@@ -277,8 +477,14 @@ export const useExternalDataStore = defineStore('externalData', {
           ? payload.applyData.samples.reduce((sum: number, s: any) => sum + Number(s?.rows || 0), 0)
           : 0
         const sampleCount = Number(payload.sampleCount ?? payload.applyData?.sampleSummary?.rows ?? sampleRows ?? 0) || 0
+        const now = new Date()
+        const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+        const backid = payload.backid || (payload.serviceType === '外数离线回溯申请'
+          ? `BACK${ymd}${String(now.getTime() % 1000).padStart(3, '0')}`
+          : '')
         const item = {
           id,
+          backid,
           name: payload.name,
           serviceType: payload.serviceType || '在线批量调用',
           relatedProduct: payload.relatedProduct || '',

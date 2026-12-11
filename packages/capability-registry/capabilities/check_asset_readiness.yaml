@@ -1,0 +1,25 @@
+id: check_asset_readiness
+version: 1.0.0
+title: 上线前预检资产
+description: 按资产 ID 执行上线前五项检查（元数据完整性/血缘可追溯/质量基线≥60/权限策略/字段分级），返回硬性与软性结果。只检查不变更状态。
+layer: L3
+primitive: tool
+requiredScopes:
+  - asset:read
+  - lineage:read
+owner: data-platform
+dryRun: true
+audit: read
+handler: asset-lifecycle-server/AssetLifecycleRepository.checkReadiness
+knowledgeRefs:
+  - 'asset://{assetId}'
+  - 'faq://kb-permission-apply'
+whenToUse: 员工问某资产是否可上线、上线前要补什么、质量是否达标时使用；不会改变资产状态。
+whenNotToUse:
+  - 真正提交上线申请（用 request_asset_online）
+  - 查询资产字段与口径（用 get_table_metadata）
+examples:
+  - utterance: dws_loan_overdue 能上线吗 还缺什么
+    args:
+      assetId: dws_loan_overdue
+deprecated: false

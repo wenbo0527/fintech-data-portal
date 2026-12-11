@@ -1,0 +1,26 @@
+id: query_metrics
+version: 1.0.0
+title: 指标查询
+description: 按维度与时间范围查询指标值，执行前需确认查询范围。
+layer: L3
+primitive: tool
+requiredScopes:
+  - query:execute
+  - metric:read
+owner: data-platform
+dryRun: true
+audit: write
+handler: data-community-app/api/unified-query.execute
+knowledgeRefs:
+  - 'metric://{code}'
+whenToUse: 员工要查看指标数值、趋势、按维度拆解时使用；默认 dry_run 仅预览查询范围。
+whenNotToUse:
+  - 只问指标定义
+  - 查询明细客户数据
+examples:
+  - utterance: 查最近 7 天活跃用户数
+    args:
+      codes:
+        - active_user
+      timeRange: 7d
+deprecated: false

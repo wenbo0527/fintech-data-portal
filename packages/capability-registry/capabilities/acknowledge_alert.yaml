@@ -1,0 +1,22 @@
+id: acknowledge_alert
+version: 1.1.0
+title: 确认告警
+description: 确认监控告警，需二次确认并写入操作审计。
+layer: L4
+primitive: tool
+requiredScopes:
+  - alert:ack
+owner: report-monitor
+dryRun: false
+audit: write
+handler: report-monitor-backend/alerts.acknowledge
+whenToUse: 值班人员明确要求确认某条告警时使用，需 confirmed=true。
+whenNotToUse:
+  - 查看告警列表
+  - 关闭告警规则
+examples:
+  - utterance: 确认告警 A100
+    args:
+      id: A100
+idempotencyKey: id
+deprecated: false

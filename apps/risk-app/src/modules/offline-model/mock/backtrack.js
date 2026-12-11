@@ -15,16 +15,8 @@ export const BACKTRACK_STATUS = {
   PARTIAL_SUCCESS: 'partial_success'
 }
 
-// 场景标签枚举（仅展示标记，不参与逻辑校验）
-export const SCENE_TAGS = ['授信', '支用', '反欺诈', '贷后', '营销']
-
-// 落表目标-渠道枚举（渠道专属汇总表下拉用）
-export const LANDING_CHANNELS = [
-  { value: 'alipay', label: '支付宝' },
-  { value: 'wechat', label: '微信' },
-  { value: 'jd', label: '京东' },
-  { value: 'douyin', label: '抖音' }
-]
+// 任务tag枚举：泉州周期跑批为固定周期；单次回溯支持多选
+export const TASK_TAGS = ['授信', '支用', '反欺诈', '贷后', '营销', '泉州周期跑批', '单次回溯']
 
 // 来源表类型：外数底表 / 外数宽表的字段都需要额外填写「缓存天数」来定位取数分区
 // 差别：外数底表按表统一缓存天数（可批量覆盖），外数宽表按外数列独立缓存天数（列间不联动）
@@ -149,12 +141,6 @@ function seedRequiredMappings(targets = {}) {
     isEncrypted: false
   }))
 }
-
-// 关联方式枚举
-export const ASSOCIATION_METHODS = [
-  { value: 'flow_id', label: 'flow_id 关联' },
-  { value: 'cert_no', label: '身份证号关联' }
-]
 
 // 预置模型产物：创建回溯时从平台拉取的模型文件（格式白名单 .pkl / .pb），详情页只读回显
 function seedModelFile(serviceName, version, fileName, format, size, pulledAt) {
@@ -333,14 +319,22 @@ function seedBulkInputMappings(count = 700) {
       ],
       outputs: seedOutputs,
       requiredFieldMappings: seedRequiredMappings({ business_code: '', session_number: '' }),
-      // 落表目标（单模型独立表-实时）
-      landingForm: { summary: false, summaryType: '', channelCode: '', singleModel: true, singleTableType: 'realtime' },
-      // 场景标签
-      sceneTags: ['授信'],
+      // 落表目标：按模型固定汇总表 + 模型标准表，写入 dt 分区
+      landingForm: { mode: 'standard', summary: true, singleModel: true, partitionField: 'dt', partitionValue: '20260731' },
+      landingTables: [
+        { label: '多模型汇总表', table: 'dw.risk_model_summary' },
+        { label: '模型标准表', table: 'dw.risk_model_single_credit_score_service' },
+      ],
+      // 任务tag
+      taskTags: ['授信', '单次回溯'],
       // 主模型分指定（outputs 含 score/label 多分值）
       mainScoreField: 'score',
-      // 关联方式
-      associationMethod: 'flow_id'
+      // 样本表字段校验结果
+      sampleValidation: {
+        requiredFields: ['cust_id', 'flow_id', 'cert_no', 'mobile', 'name', 'business_code'],
+        missingFields: [],
+        passed: true
+      }
     }
   }
   tasks.unshift(t)
@@ -383,14 +377,16 @@ function seedBulkInputMappings(count = 700) {
       ],
       outputs: seedOutputs,
       requiredFieldMappings: seedRequiredMappings({ business_code: 'risk_biz', session_number: '' }),
-      // 落表目标（多模型通用汇总表 + 单模型离线，并行写入）
-      landingForm: { summary: true, summaryType: 'general', channelCode: '', singleModel: true, singleTableType: 'offline' },
-      // 场景标签（周期任务首次配置沿用）
-      sceneTags: ['支用', '反欺诈'],
+      // 落表目标：按模型固定汇总表 + 模型标准表，写入 dt 分区
+      landingForm: { mode: 'standard', summary: true, singleModel: true, partitionField: 'dt', partitionValue: '20260801' },
+      landingTables: [
+        { label: '多模型汇总表', table: 'dw.risk_model_summary' },
+        { label: '模型标准表', table: 'dw.risk_model_single_risk_score_v2' },
+      ],
+      // 任务tag（周期任务首次配置沿用）
+      taskTags: ['支用', '反欺诈'],
       // 主模型分指定
       mainScoreField: 'score',
-      // 关联方式（无 flow_id 时走身份证号）
-      associationMethod: 'cert_no',
       periodicity: 'daily',
       weekDays: ['1', '2', '3', '4', '5'],
       monthDays: [],
@@ -467,14 +463,16 @@ function seedBulkInputMappings(count = 700) {
       ],
       outputs: seedOutputs,
       requiredFieldMappings: seedRequiredMappings({ business_code: '', session_number: '' }),
-      // 落表目标（多模型渠道专属汇总表-支付宝）
-      landingForm: { summary: true, summaryType: 'channel', channelCode: 'alipay', singleModel: false, singleTableType: '' },
-      // 场景标签
-      sceneTags: ['反欺诈'],
+      // 落表目标：按模型固定汇总表 + 模型标准表，写入 dt 分区
+      landingForm: { mode: 'standard', summary: true, singleModel: true, partitionField: 'dt', partitionValue: '20260731' },
+      landingTables: [
+        { label: '多模型汇总表', table: 'dw.risk_model_summary' },
+        { label: '模型标准表', table: 'dw.risk_model_single_credit_score_v3' },
+      ],
+      // 任务tag
+      taskTags: ['反欺诈', '单次回溯'],
       // 主模型分指定
-      mainScoreField: 'score',
-      // 关联方式
-      associationMethod: 'flow_id'
+      mainScoreField: 'score'
     }
   }
   tasks.unshift(t3)
@@ -529,14 +527,16 @@ function seedBulkInputMappings(count = 700) {
       ],
       outputs: seedOutputs,
       requiredFieldMappings: seedRequiredMappings({ business_code: '', session_number: '' }),
-      // 落表目标（单模型独立表-离线）
-      landingForm: { summary: false, summaryType: '', channelCode: '', singleModel: true, singleTableType: 'offline' },
-      // 场景标签（周期任务首次配置沿用）
-      sceneTags: ['贷后'],
+      // 落表目标：按模型固定汇总表 + 模型标准表，写入 dt 分区
+      landingForm: { mode: 'standard', summary: true, singleModel: true, partitionField: 'dt', partitionValue: '20260801' },
+      landingTables: [
+        { label: '多模型汇总表', table: 'dw.risk_model_summary' },
+        { label: '模型标准表', table: 'dw.risk_model_single_risk_score_v1' },
+      ],
+      // 任务tag（周期任务首次配置沿用）
+      taskTags: ['贷后'],
       // 主模型分指定
       mainScoreField: 'score',
-      // 关联方式
-      associationMethod: 'flow_id',
       periodicity: 'daily',
       weekDays: ['1', '2', '3', '4', '5'],
       monthDays: [],
@@ -575,10 +575,13 @@ function seedBulkInputMappings(count = 700) {
       inputMappings: seedBulkInputMappings(700),
       outputs: seedOutputs,
       requiredFieldMappings: seedRequiredMappings(),
-      landingForm: { summary: true, summaryType: 'general', channelCode: '', singleModel: true, singleTableType: 'offline' },
-      sceneTags: ['额度'],
-      mainScoreField: 'score',
-      associationMethod: 'flow_id'
+      landingForm: { mode: 'standard', summary: true, singleModel: true, partitionField: 'dt', partitionValue: '20261211' },
+      landingTables: [
+        { label: '多模型汇总表', table: 'dw.risk_model_summary' },
+        { label: '模型标准表', table: 'dw.risk_model_single_bulk_feature_score_service' },
+      ],
+      taskTags: ['额度'],
+      mainScoreField: 'score'
     }
   }
   tasks.unshift(t5)
@@ -728,10 +731,8 @@ export default {
   logOperation,
   getOperationLogs,
   BACKTRACK_STATUS,
-  SCENE_TAGS,
-  LANDING_CHANNELS,
+  TASK_TAGS,
   REQUIRED_FIELD_DEFS,
-  ASSOCIATION_METHODS,
   SOURCE_TABLE_TYPES,
   BACKTRACK_SOURCE_TABLES,
   WATCH_DATE_FIELD,

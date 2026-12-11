@@ -1,6 +1,8 @@
 import type { MockMethod } from 'vite-plugin-mock';
 
-// 数据地图模拟数据
+// 数据地图模拟数据（旧版只读投影）
+// 权威表资产事实源为 table-catalog-store；本 store 仅为旧页面与字段建模投影保留，
+// 字段写入统一走 metadata-field-adapter 双写，不直接修改本文件里的种子数据。
 
 // 数据质量等级枚举
 export enum DataQualityLevel {
@@ -1160,7 +1162,7 @@ export const MetadataStore = {
   },
 
   getTableByName(name: string) {
-    return this.getTables().find(t => t.name === name);
+    return this.getTables().find((t: TableItem) => t.name === name);
   },
 
   addTable(table: TableItem) {
@@ -1173,6 +1175,18 @@ export const MetadataStore = {
     if (index > -1) {
       mockTables[index] = { ...mockTables[index], ...data };
       return mockTables[index];
+    }
+    return null;
+  },
+
+  updateField(tableName: string, fieldName: string, patch: Record<string, unknown>) {
+    for (const list of [mockTables, businessSourceTables]) {
+      const table = list.find(t => t.name === tableName);
+      if (!table) continue;
+      const field = (table.fields || []).find(f => f.name === fieldName);
+      if (!field) return null;
+      Object.assign(field, patch);
+      return field;
     }
     return null;
   },

@@ -50,15 +50,23 @@ export const ROUTE_TABLE: Record<string, string> = {
   'discovery:favorites': '/discovery/favorites', // 2026-08-06:统一收藏入口
 
   // management
-  'management:index': '/management/index',
+  'management:index': '/management',
   'management:service': '/management/service',
-  'management:metadata-modeling': '/management/metadata/modeling',
+  'management:metadata-modeling': '/management/metadata?tab=entity',
   'management:data-permission': '/management/permission/data-permission',
   'management:data-permission-apply': '/management/permission/data-permission/apply',
   'management:business-concept': '/management/business-concept',
   'management:data-standard': '/management/data-standard/standards',
+  'management:data-classify': '/management/metadata/classify-matrix',
+  'management:lifecycle': '/management/lifecycle',
+  'management:quality-dashboard': '/management/quality/dashboard',
+  'management:quality-task': '/management/data-quality/tasks',
+  'management:permission-management': '/management/permission/data-permission/management',
   'management:asset-tags': '/management/asset-management/asset-tags',
   'management:favorites': '/discovery/favorites', // 2026-08-06:统一到发现域
+
+  // 发现域表详情统一入口（管理域各页面跳回消费侧时使用）
+  'discovery:table-detail': '/discovery/data-map/table/:tableName',
 
   // exploration
   // 2026-08-06 清理:同上,移除客群/标签/事件 3 条
@@ -70,6 +78,34 @@ export const ROUTE_TABLE: Record<string, string> = {
   // 统一查询平台(数据探索下,与客户 360 并列)
   'exploration:unified-query-sql': '/exploration/unified-query/sql',
   'exploration:unified-query-tasks': '/exploration/unified-query/tasks'
+}
+
+/**
+ * 纯路径解析：供非组件模块（如 search-shim）生成跳转地址，避免再写死字符串。
+ * 返回值保留前导 '/'，组件内跳转请使用 go()（会按子应用 base 规范化）。
+ */
+export function buildRoutePath(
+  key: string,
+  options?: {
+    params?: Record<string, string | number>
+    context?: Record<string, string | number | boolean>
+  }
+): string {
+  let path = ROUTE_TABLE[key] || ''
+  if (!path) {return ''}
+  if (options?.params) {
+    Object.entries(options.params).forEach(([k, v]) => {
+      path = path.replace(`:${k}`, String(v))
+    })
+  }
+  if (options?.context && Object.keys(options.context).length > 0) {
+    const queryString = Object.entries(options.context)
+      .filter(([_, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join('&')
+    if (queryString) {path += `${path.includes('?') ? '&' : '?'}${queryString}`}
+  }
+  return path
 }
 
 export function useCrossNav() {
@@ -88,33 +124,14 @@ export function useCrossNav() {
       context?: Record<string, string | number | boolean>
     }
   ) => {
-    let path = ROUTE_TABLE[key]
-    if (!path) {
+    if (!ROUTE_TABLE[key]) {
       console.warn(`[useCrossNav] 未注册的路由 key: ${key}`)
       return Promise.reject(new Error(`Unknown route key: ${key}`))
     }
-    const params = options?.params
-    const context = options?.context
-
-    if (params) {
-      Object.entries(params).forEach(([k, v]) => {
-        path = path.replace(`:${k}`, String(v))
-      })
-    }
-
+    let path = buildRoutePath(key, options)
     // 子应用 base 兼容:vue-router 4 接到以 '/' 开头的路径会跳过 base
     // 这里去掉前导 '/',让 vue-router 自动加 base(vite build.base,当前为 '/data-community/')
     if (path.startsWith('/')) path = path.substring(1)
-
-    // P0#2: 上下文通过 query 传递,接收页面用 useRoute().query 读取
-    if (context && Object.keys(context).length > 0) {
-      const queryString = Object.entries(context)
-        .filter(([_, v]) => v !== undefined && v !== null)
-        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
-        .join('&')
-      if (queryString) path += `?${queryString}`
-    }
-
     return router.push(path)
   }
 
@@ -128,19 +145,7 @@ export function useCrossNav() {
       context?: Record<string, string | number | boolean>
     }
   ): string => {
-    let path = ROUTE_TABLE[key] || '#'
-    if (options?.params) {
-      Object.entries(options.params).forEach(([k, v]) => {
-        path = path.replace(`:${k}`, String(v))
-      })
-    }
-    if (options?.context && Object.keys(options.context).length > 0) {
-      const queryString = Object.entries(options.context)
-        .filter(([_, v]) => v !== undefined && v !== null)
-        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
-        .join('&')
-      if (queryString) path += `?${queryString}`
-    }
+    let path = buildRoutePath(key, options) || '#'
     // href 需要带 base(浏览器地址栏),base 唯一来源 = vite build.base
     const base = import.meta.env.BASE_URL
     if (!path.startsWith(base) && path.startsWith('/')) {
@@ -156,5 +161,5 @@ export function useCrossNav() {
     return go(`${moduleKey}:${pageKey}`)
   }
 
-  return { go, resolve, goFromMenuPath, ROUTE_KEYS, ROUTE_TABLE }
+  return { go, resolve, goFromMenuPath, buildRoutePath, ROUTE_KEYS, ROUTE_TABLE }
 }

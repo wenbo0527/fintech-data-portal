@@ -226,7 +226,8 @@ import GlobalSearchResult from './GlobalSearchResult.vue'
 import MyArtifactsPanel from './MyArtifactsPanel.vue'
 import GlobalGovernanceOverview from './GlobalGovernanceOverview.vue'
 import RoleSwitcher from './RoleSwitcher.vue'
-import { FavoriteStore } from '@/mock-shared/favorite-directory'
+import { FavoriteStore } from '@/mock-shared/favorite-store'
+import { useRouter } from 'vue-router'
 
 type Module = 'discovery' | 'management' | 'exploration'
 
@@ -252,6 +253,7 @@ const emit = defineEmits<{
 }>()
 
 const { go } = useCrossNav()
+const router = useRouter()
 
 // P0 角色机制: 个性化工作台
 // 优先使用外部传入的 shortcuts(供老调用方),否则用角色相关的个性化 shortcuts
@@ -298,13 +300,16 @@ const resourceIcon = (type: string) => ({
 
 const resourceTypeName = (type: string) => ({
   table: '表', field: '字段', metric: '指标', tag: '标签',
+  variable: '变量', feature: '特征',
   audience: '人群', dashboard: '看板', service: '服务', api: 'API', report: '报表'
 }[type] || type)
 
 const onVisitFavorite = (fav: any) => {
   FavoriteStore.visit(fav.id)
-  if (fav.resourcePath) {
-    go(fav.resourceKey as any || fav.resourcePath)
+  if (fav.resourceKey) {
+    go(fav.resourceKey)
+  } else if (fav.resourcePath) {
+    router.push(fav.resourcePath)
   }
 }
 

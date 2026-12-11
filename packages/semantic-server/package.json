@@ -1,0 +1,20 @@
+{
+  "name": "@app/semantic-server",
+  "version": "0.1.0",
+  "description": "服务端语义层：指标口径版本化、变更影响分析、列级元数据与 LLM 上下文构建",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@data-community/semantic-contract": "workspace:*",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.2"
+  }
+}

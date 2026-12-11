@@ -1,7 +1,7 @@
 # 数据地图新版 Demo · 本地集成说明
 
-> 只读演示，与现状数据地图**并存不合并**。全部代码在本目录，既有文件只改过 1 处：
-> `src/router/index.ts` 增加一条 `discovery/data-map-v2` 路由记录。
+> 只读探索 + 本地维护的演示页，与现状数据地图并存；现已通过统一仓库与管理域「元数据管理 / 实体关系」及正式「业务图谱」互通。
+> 主要实现在本目录，跨页共享入口见 `src/mock/shared/entity-relation-store.ts`。
 
 ## 入口与启动
 
@@ -10,7 +10,7 @@ pnpm --filter data-community-app dev      # 或根目录 pnpm dev（6 应用编�
 # 打开 http://localhost:5185/data-community/discovery/data-map-v2
 ```
 
-页内三个页签（条件渲染，不另加路由；支持 `?tab=old|graph|compare` 直达）：
+页内四个页签（条件渲染，不另加路由；支持 `?tab=old|graph|compare|admin` 直达）：
 
 > 入口：旧版「数据发现门户首页」（`/discovery/overview`）横幅搜索框下方新增 **★ 主体关联** 卡片，
 > 点击直达本页关系图页签（`?tab=graph`）。旧版其余内容零改动。
@@ -42,26 +42,23 @@ pnpm --filter data-community-app dev      # 或根目录 pnpm dev（6 应用编�
 - 推荐理由取既有 `description`，不新编文案。
 - 视角由 `bizDomain + layer + tags` 派生（同一张表可命中多个视角）：
   业务=交易域；风险=风控域或 反欺诈/预警/风控 标签；市场=营销域或 营销/埋点/点击；技术=ODS 或 贴源/实时/Kafka/HBase/Doris。
-- **产品维度目前无数据**：45 张表 0 条产品归属（只有 5 个数据要素标了 relatedProduct，4 条是「所有产品」）。
-  `derive.ts` 已留 `PRODUCT_MAPPING` 空表 + `productOf()` 接口，等业务给「表→产品」清单后填入即可，UI 不编产品名。
+- **产品维度为示例归属（待业务确认）**：`supplement.ts` 的 `PRODUCT_MAPPING` 已填 12 张表的演示映射（字节 / 蚂蚁 / 京东），
+  `PRODUCT_NOTE` 明确标注「示例归属，待业务方确认」；不要当作真实产品口径，`productOf()` 取映射与 `产品:` tag 并集。
 - 表→实体归属：优先用仓库既有「实体→数据要素→`relatedResource.table`」关联（4 张），
   其余按中文名/标签规则归类（20 张），**命中不了的 20 张如实标未归类**，不硬塞。
   风控域的「用户风险评分」按域排除，避免误归客户实体。
-- 维护数据（`data/derive.ts` 的 `entities` ref + `data/relation-store.ts`）：实体与关系均以 10 条
-  （仓库 8 + 增补 2）为基线，本地增删改存 localStorage；所有派生函数从这两份响应式数据取数，
-  图/对照页实时同步；「候选」= 实体自带 `coreRelations` 与现有关系的差集（当前 10 条），一键补齐即可，不编关系。
-  正式维护页 `management/business-concept/relation-graph` 目前**未接线**（新增只弹提示、
-  删除无 handler、store 无 relation CRUD），本页的新增/删除/重置逻辑可直接搬过去。
-- **产品筛选（当前为示例归属，待业务确认）**：
-  ① 在 `derive.ts` 的 `PRODUCT_MAPPING` 填「表名 → 产品数组」（如 `dwd_credit_apply: ['字节']`）；
-  ② 给表打形如 `产品:字节` 的 tag。
-  `productOf()` 取两者并集；当前两处都为空，故产品下拉显示「产品（待接入）」并禁用 —— **不编产品名**。
+- 维护数据（`data/derive.ts` 的 `entities` ref + `data/relation-store.ts`）：实体 9（仓库 8 + 增补 1「借据」）、
+  关系 10（仓库 8 + 增补 2）为基线，增删改存 localStorage；经 `src/mock/shared/entity-relation-store.ts` 转出，
+  正式维护页 `management/business-graph` 与本页**共用同一事实源**，新增/删除已接通真实 CRUD。
+  「候选」= 实体自带 `coreRelations` 与现有关系的差集，一键补齐即可，不编关系。
+- **产品筛选**：`PRODUCT_MAPPING` 已有 12 张示例表映射，`产品:` tag 仍为空；
+  下拉可用但归属标注「待业务确认」，不新增编造产品名。
 - **标签筛选**：多选，选项取自 45 张表的真实 `tags`（65 个，带计数），产品之间 OR、标签之间 OR、
   两类之间 AND；另有**分层筛选**（DWS/DWD/…）与**排序**（推荐优先 / 热度 / 更新时间）。
   筛选与视角叠加生效，命中 0 的节点淡化到 0.28 但不隐藏。
 - **v2 预留字段**（C-9）：实体 `entityCode/registryStatus/manageStatus`，表 `syncStatus/lastVerifiedAt/usageHeat/recommendReason`。
   卡片与抽屉已用上：维护人、上次复核、同步状态角标、口径（粒度+口径+场景）、实体稳定标识、隐含业务常识。
-- 数据质检：`pnpm verify:datamap-demo`（7 项，当前 6 PASS + 1 WARN=支用申请无表，属仓库真实缺口）；
+- 数据质检：`pnpm verify:datamap-demo`（R1–R8 共 8 项，当前 8 PASS / 0 WARN）；
   语义规格见 [docs/architecture/datamap-demo-semantics-2026-11.md](../../../../../docs/architecture/datamap-demo-semantics-2026-11.md)。
 
 **换真实数据**：改上述两个 store 即可，本目录不需要动；派生规则集中在 `derive.ts` 顶部常量。

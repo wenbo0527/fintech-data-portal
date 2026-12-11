@@ -1,6 +1,8 @@
 /**
  * mock/asset-management.ts (R-mock 平级补齐)
  *
+ * 定位：上下架流程的 Demo 静态快照，只读展示；表/字段权威事实源为 table-catalog-store。
+ *
  * 任务: TASK-20260713-5F3F9CB4 (dmt-app 数据资产上下架 mock 补齐)
  * 实施: data_community_dev · 2026-07-13 12:30 CST
  *

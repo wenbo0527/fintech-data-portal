@@ -289,6 +289,7 @@ import { MetricType, RegulatoryCategory } from '@/types-dca/metrics'
 import { generateExcelTemplate } from '@/utils-dca/excelUtils'
 import StatusTag from '@/components-dca/common/StatusTag.vue'
 import DateUtils from '@/utils-dca/dateUtils'
+import { UnifiedMetricStore } from '@/mock-shared/unified-metric-store'
 
 type UploadCategory = 'business' | 'regulatory'
 interface SimpleUploadFile {
@@ -333,7 +334,7 @@ const businessUploadRef = ref(null)
 const regulatoryUploadRef = ref(null)
 // 指标接口定义
 interface MetricItem {
-  id?: number
+  id?: string | number
   name: string
   code: string
   type: MetricType
@@ -489,115 +490,15 @@ const versionHistoryColumns: Array<{
   }
 ]
 
-// 模拟数据
-const mockData = ref<MetricItem[]>([
-  {
-    id: 1,
-    name: 'DAU',
-    code: 'USER_001',
-    type: MetricType.BUSINESS_CORE,
-    category: '用户指标',
-    businessDomain: '留存域',
-    businessDefinition: '日活跃用户数',
-    owner: '张三',
-    businessOwner: '李四',
-    technicalOwner: '王五',
-    version: '1',
-    versionStatus: 'active',
-    versionDescription: '优化计算逻辑，提升数据准确性',
-    useCase: '用于监控产品的日常活跃情况，是产品健康度的重要指标',
-    statisticalPeriod: '日更新',
-    sourceTable: '',
-    processingLogic: 'SELECT dt, COUNT(DISTINCT user_id) as dau\nFROM dwd.user_login_detail\nWHERE dt = ${date}\nGROUP BY dt',
-    fieldDescription: 'user_id: 用户唯一标识, dt: 统计日期',
-    reports: [{ name: '用户分析报表', url: '/reports/user-analysis' }, { name: '核心指标报表', url: '/reports/core-metrics' }],
-    storageLocation: '',
-    queryCode: 'SELECT dau FROM adm.ads_user_core_metrics WHERE dt = ${date}',
-    status: 'active',
-    updateTime: '2024-01-15 10:30:00'
-  },
-  {
-    id: 2,
-    name: '当日风控授信通过笔数',
-    code: 'A00043',
-    type: MetricType.BUSINESS_CORE,
-    category: '业务域',
-    businessDomain: '业务规模',
-    businessDefinition: '授信申请环节中风控审批结果为通过的笔数',
-    owner: '王志雄',
-    businessOwner: '王志雄',
-    technicalOwner: '',
-    version: '1',
-    versionStatus: 'active',
-    versionDescription: '初始版本',
-    useCase: '',
-    statisticalPeriod: '离线T+2',
-    sourceTable: '',
-    processingLogic: 'SELECT COUNT(flow_id) FROM a_frms_deparment_sx_his_full WHERE result=\'PA\'',
-    fieldDescription: '',
-    reports: [{ name: '发展日测报告', url: '/reports/daily-development' }, { name: '公司级报表', url: '/reports/company-level' }, { name: '市场营销报表', url: '/reports/marketing' }],
-    storageLocation: '',
-    queryCode: 'SELECT data_dt=20250401\nFROM adm.ads_report_numbersinfo_free_temporal_code\nWHERE data_dt=20250401\nAND indicator_name=\'风控授信通过量\'\nAND indicator_id=\'A00043\'',
-    status: 'active',
-    updateTime: '2024-01-15 11:45:00'
-  },
-  {
-    id: 3,
-    name: '用户注册转化率',
-    code: 'USER_002',
-    type: MetricType.BUSINESS_CORE,
-    category: '用户指标',
-    businessDomain: '转化域',
-    businessDefinition: '访问用户转化为注册用户的比率',
-    owner: '李四',
-    businessOwner: '李四',
-    technicalOwner: '赵六',
-    version: '2',
-    versionStatus: 'active',
-    versionDescription: '新增渠道维度分析',
-    useCase: '衡量产品获客效果，优化注册流程',
-    statisticalPeriod: '日更新',
-    sourceTable: '',
-    processingLogic: 'SELECT dt, COUNT(DISTINCT register_user_id) / COUNT(DISTINCT visit_user_id) as conversion_rate\nFROM dwd.user_register_detail\nWHERE dt = ${date}\nGROUP BY dt',
-    fieldDescription: 'register_user_id: 完成注册的用户ID, visit_user_id: 访问用户ID',
-    reports: [{ name: '用户分析报表', url: '/reports/user-analysis' }, { name: '转化分析报表', url: '/reports/conversion-analysis' }],
-    storageLocation: '',
-    queryCode: 'SELECT conversion_rate FROM adm.ads_user_conversion_metrics WHERE dt = ${date}',
-    status: 'active',
-    updateTime: '2024-01-14 16:20:00'
-  },
-  {
-    id: 4,
-    name: '资本充足率',
-    code: 'REG_001',
-    type: MetricType.REGULATORY,
-    category: '风险指标',
-    regulatoryCategory: RegulatoryCategory.CBIRC_BANKING,
-    businessDefinition: '银行资本与风险加权资产的比率',
-    owner: '王五',
-    businessOwner: '王五',
-    technicalOwner: '孙七',
-    version: '1',
-    versionStatus: 'active',
-    versionDescription: '初始版本',
-    useCase: '监管合规报表',
-    statisticalPeriod: '季度',
-    sourceTable: '',
-    processingLogic: '(一级资本 + 二级资本) / 风险加权资产 * 100%',
-    fieldDescription: '资本充足率: 银行资本与风险加权资产的比率',
-    reports: [{ name: '银保监会季度报表', url: '/reports/cbirc-quarterly' }],
-    storageLocation: '',
-    queryCode: 'SELECT capital_adequacy_ratio FROM adm.ads_regulatory_metrics WHERE report_date = ${quarter_end_date}',
-    status: 'active',
-    updateTime: '2024-01-13 09:15:00'
-  }
-])
+// 指标数据：与发现域、指标中心共用统一事实源
+const allMetrics = ref<MetricItem[]>(UnifiedMetricStore.toManagementItems() as MetricItem[])
+const mockData = ref<MetricItem[]>([...allMetrics.value])
 
 // 分页配置
 const pagination = reactive({
   current: 1,
   pageSize: 10,
-  total: 4,
+  total: allMetrics.value.length,
   showTotal: true,
   showPageSize: true
 })
@@ -629,17 +530,19 @@ const handleCreateMetric = (type: string) => {
 
 const handleSearch = () => {
   loading.value = true
-  // 实际项目中这里会调用API进行搜索
-  console.log('搜索条件:', {
-    keyword: searchKeyword.value,
-    category: selectedCategory.value,
-    status: selectedStatus.value,
-    businessDomain: selectedDomain.value,
-    regulatoryCategory: selectedRegulatoryCategory.value
+  const kw = String(searchKeyword.value || '').trim().toLowerCase()
+  mockData.value = allMetrics.value.filter(item => {
+    if (kw && ![item.name, item.code, item.businessDefinition, item.owner]
+      .some(v => String(v || '').toLowerCase().includes(kw))) {return false}
+    if (selectedCategory.value && item.category !== selectedCategory.value) {return false}
+    if (selectedStatus.value && item.status !== selectedStatus.value) {return false}
+    if (selectedDomain.value && item.businessDomain !== selectedDomain.value) {return false}
+    if (selectedRegulatoryCategory.value && item.regulatoryCategory !== selectedRegulatoryCategory.value) {return false}
+    return true
   })
-  setTimeout(() => {
-    loading.value = false
-  }, 500)
+  pagination.total = mockData.value.length
+  pagination.current = 1
+  loading.value = false
 }
 
 const handlePageChange = (page: number) => {

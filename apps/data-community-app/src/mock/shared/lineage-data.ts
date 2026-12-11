@@ -1,6 +1,9 @@
 /**
- * 血缘数据 - 统一 Mock 数据源
- * 所有血缘关系数据只维护一份，通过 toGraphData() 转换为 x6 图谱格式
+ * 血缘图转换工具与节点样式工具
+ *
+ * 注意：本文件底部的 dataLineageConfig / fieldRelations 为历史静态样例，仅作兼容保留；
+ * 页面取边统一走 lineage-view-store（权威表目录 upstream/downstream），
+ * toGraphData() 接收外部传入的边配置后再转换为 X6 图谱格式。
  */
 
 // ============ 接口定义 ============

@@ -1,0 +1,25 @@
+id: request_asset_online
+version: 1.0.0
+title: 提交资产上线申请
+description: 在上线预检通过后把资产从「未上线」提交到「审核中」，生成预检快照。默认 dryRun 仅预览，关闭 dryRun 必须 confirmed=true。
+layer: L4
+primitive: tool
+requiredScopes:
+  - quality:write
+owner: data-platform
+dryRun: true
+audit: write
+handler: asset-lifecycle-server/AssetLifecycleRepository.submitForReview
+knowledgeRefs:
+  - 'asset://{assetId}'
+  - 'faq://kb-permission-apply'
+whenToUse: 员工明确要求提交某资产上线审核时使用；提交前应先调用 check_asset_readiness 确认可上线。
+whenNotToUse:
+  - 只检查是否可上线（用 check_asset_readiness）
+  - 审核通过（用 approve_asset_online）
+  - 下架资产（用 offline_asset）
+examples:
+  - utterance: 帮我把 dws_user_value 提交上线审核
+    args:
+      assetId: dws_user_value
+deprecated: false

@@ -138,9 +138,14 @@
           </template>
         </a-table>
         <div class="dm-table-foot">
-          <router-link :to="{ name: 'data-map-table', params: { tableName: activeTable.name } }">
-            <a-button type="outline" size="small">在现状表详情中打开（旧版 7 Tab）</a-button>
-          </router-link>
+          <a-space>
+            <router-link :to="{ name: 'data-map-table', params: { tableName: activeTable.name } }">
+              <a-button type="outline" size="small">在现状表详情中打开（旧版 7 Tab）</a-button>
+            </router-link>
+            <a-button type="primary" size="small" @click="goModeling(activeTable.name, activeTable.entityId ?? undefined)">
+              去建模
+            </a-button>
+          </a-space>
         </div>
       </template>
 
@@ -252,6 +257,13 @@
             </a-collapse-item>
           </a-collapse>
         </template>
+        <div class="dm-table-foot">
+          <a-space>
+            <a-button type="primary" size="small" @click="goModeling(undefined, activeEntity.id, tablesOfEntity(activeEntity.id).map(t => t.name).join(','))">
+              按该实体去建模
+            </a-button>
+          </a-space>
+        </div>
       </template>
     </a-drawer>
   </div>
@@ -259,6 +271,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { IconLeft } from '@arco-design/web-vue/es/icon'
 import AssetCard from '@dca-components/common/AssetCard.vue'
 import RelationGraph from './RelationGraph.vue'
@@ -269,6 +282,16 @@ import {
   sortTables, DOMAIN_LABELS, IMPLICIT_RULES, PRODUCT_NOTE, type TableFilter, type TableSort,
   TIER_LABELS, TIER_COLORS, type DemoEntity, type DemoTable, type DemoView, type DemoRelationType
 } from '../data/derive'
+
+const router = useRouter()
+
+function goModeling (table?: string, concept?: string, tables?: string) {
+  const query: Record<string, string> = { tab: 'entity' }
+  if (table) {query.table = table}
+  if (concept) {query.concept = concept}
+  if (tables) {query.tables = tables}
+  router.push({ name: 'metadata', query })
+}
 
 const entities = computed(() => deriveEntities())
 const relations = computed(() => relationState.value)

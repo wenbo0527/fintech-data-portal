@@ -51,7 +51,7 @@
           </a-collapse-item>
 
           <!-- 步骤二：落表目标与场景配置 -->
-          <a-collapse-item key="landing" header="步骤二：落表目标与场景配置">
+          <a-collapse-item key="landing" header="步骤二：落表目标与任务配置">
             <a-descriptions :column="2" bordered size="small">
               <a-descriptions-item label="落库模式" :span="2">
                 <a-tag :color="landingMode === 'temp' ? 'orange' : 'green'">{{ landingMode === 'temp' ? '临时落库（备用）' : '标准化落库' }}</a-tag>
@@ -62,39 +62,20 @@
                 <span v-else style="margin-left: 12px; color: var(--color-text-3); font-size: 12px;">写入模型标准表与多模型汇总表，进血缘与下游依赖</span>
               </a-descriptions-item>
               <template v-if="landingMode !== 'temp'">
-              <a-descriptions-item label="多模型汇总表" :span="2">
-                <a-tag v-if="detail.config?.landingForm?.summary" color="green">已勾选</a-tag>
-                <a-tag v-else color="gray">未勾选</a-tag>
-                <template v-if="detail.config?.landingForm?.summary">
-                  <span style="margin-left: 12px;">
-                    类型：
-                    <a-tag size="small">
-                      {{ detail.config.landingForm.summaryType === 'general' ? '通用汇总表' :
-                         detail.config.landingForm.summaryType === 'channel' ? '渠道专属汇总表' : '—' }}
-                    </a-tag>
-                    <template v-if="detail.config.landingForm.summaryType === 'channel' && detail.config.landingForm.channelCode">
-                      <a-tag size="small" color="blue" style="margin-left: 4px;">{{ channelLabel(detail.config.landingForm.channelCode) }}</a-tag>
-                    </template>
-                  </span>
-                </template>
-              </a-descriptions-item>
-              <a-descriptions-item label="模型标准表" :span="2">
-                <a-tag v-if="detail.config?.landingForm?.singleModel" color="green">已勾选</a-tag>
-                <a-tag v-else color="gray">未勾选</a-tag>
-                <template v-if="detail.config?.landingForm?.singleModel">
-                  <span style="margin-left: 12px;">
-                    类型：
-                    <a-tag size="small">
-                      {{ detail.config.landingForm.singleTableType === 'realtime' ? '实时表' :
-                         detail.config.landingForm.singleTableType === 'offline' ? '离线表' : '—' }}
-                    </a-tag>
-                  </span>
-                </template>
-              </a-descriptions-item>
+                <a-descriptions-item label="落表目标" :span="2">
+                  <div v-for="item in landingTables" :key="item.table" class="landing-detail-table">
+                    <span>{{ item.label }}</span>
+                    <code>{{ item.table }}</code>
+                  </div>
+                  <span v-if="!landingTables.length">—</span>
+                </a-descriptions-item>
+                <a-descriptions-item label="写入分区" :span="2">
+                  <a-tag color="blue">{{ landingPartitionText }}</a-tag>
+                </a-descriptions-item>
               </template>
-              <a-descriptions-item label="场景标签" :span="2">
-                <template v-if="detail.config?.sceneTags?.length">
-                  <a-tag v-for="tag in detail.config.sceneTags" :key="tag" color="arcoblue" style="margin-right: 6px;">{{ tag }}</a-tag>
+              <a-descriptions-item label="任务tag" :span="2">
+                <template v-if="detailTaskTags.length">
+                  <a-tag v-for="tag in detailTaskTags" :key="tag" color="arcoblue" style="margin-right: 6px;">{{ tag }}</a-tag>
                 </template>
                 <span v-else>—</span>
               </a-descriptions-item>
@@ -130,8 +111,19 @@
               <a-descriptions-item label="WHERE 条件" :span="2">
                 <code class="readonly-sql">{{ detail.config?.sqlWhere || '（无）' }}</code>
               </a-descriptions-item>
-              <a-descriptions-item label="关联方式" :span="2">
-                <a-tag color="arcoblue">{{ associationLabel(detail.config?.associationMethod) }}</a-tag>
+              <a-descriptions-item label="校验结果" :span="2">
+                <template v-if="sampleValidation">
+                  <a-tag :color="sampleValidation.passed ? 'green' : 'red'">
+                    {{ sampleValidation.passed ? '校验通过' : `缺失 ${sampleValidation.missingFields.length} 个字段` }}
+                  </a-tag>
+                  <span style="margin-left: 8px; color: var(--color-text-3); font-size: 12px;">
+                    需校验：{{ sampleValidation.requiredFields.join('、') }}
+                  </span>
+                  <span v-if="sampleValidation.missingFields.length" style="margin-left: 8px; color: rgb(var(--red-6)); font-size: 12px;">
+                    缺失：{{ sampleValidation.missingFields.join('、') }}
+                  </span>
+                </template>
+                <span v-else>—</span>
               </a-descriptions-item>
             </a-descriptions>
           </a-collapse-item>
@@ -328,6 +320,27 @@ const isFromOffline = computed(() => isFromOfflineModule(route))
 
 // 落库模式：历史无 mode 的旧任务默认 standardized；temp 时展示临时表 + 保留天数
 const landingMode = computed(() => detail.value?.config?.landingForm?.mode === 'temp' ? 'temp' : 'standard')
+const landingTables = computed(() => detail.value?.config?.landingTables || [])
+const landingPartitionText = computed(() => {
+  const landing = detail.value?.config?.landingForm
+  return landing?.partitionField && landing?.partitionValue
+    ? `${landing.partitionField}=${landing.partitionValue}`
+    : '—'
+})
+const detailTaskTags = computed(() => {
+  const config = detail.value?.config || {}
+  return config.taskTags || config.sceneTags || []
+})
+const requiredSampleFields = ['cust_id', 'flow_id', 'cert_no', 'mobile', 'name', 'business_code']
+const sampleValidation = computed(() => {
+  const saved = detail.value?.config?.sampleValidation
+  if (!saved) return null
+  return {
+    requiredFields: saved.requiredFields || requiredSampleFields,
+    missingFields: saved.missingFields || [],
+    passed: saved.passed === true,
+  }
+})
 
 // 只读列配置：与创建页步骤四保持同一列序，缓存天数仅在有外数类行（底表/宽表）时出现
 const sourceTableTypes = backtrackAPI.getSourceTableTypes() || {}
@@ -457,18 +470,6 @@ const formatRange = (range) => {
   return `${s || '—'} ~ ${e || '—'}`
 }
 
-// 渠道标签翻译
-const channelLabel = (code) => {
-  const map = { alipay: '支付宝', wechat: '微信', jd: '京东', douyin: '抖音' }
-  return map[code] || code || '—'
-}
-
-// 关联方式标签翻译
-const associationLabel = (method) => {
-  const map = { flow_id: 'flow_id 关联', cert_no: '身份证号关联' }
-  return map[method] || method || '—'
-}
-
 // 模块C P0：日志类型 + 解析后的执行结果
 const logType = computed(() => detectLogType(detail.value?.log))
 const execution = computed(() => parseExecutionResult(detail.value?.log))
@@ -551,4 +552,14 @@ onMounted(() => {
 /* 入参匹配（步骤五）：口径待确认强提示 */
 .assoc-pending { color: rgb(var(--orange-6)); }
 :deep(.arco-collapse-item-header) { font-weight: 500; }
+.landing-detail-table {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+}
+.landing-detail-table code {
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  color: rgb(var(--arcoblue-6));
+}
 </style>

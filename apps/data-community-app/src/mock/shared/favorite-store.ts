@@ -1,35 +1,29 @@
 /**
- * favorite-store —— DCA 关注(收藏) store
+ * favorite-store —— 发现 / 管理 / 探索共用的关注(收藏) store
  *
- * 2026-08-06 新建:统一"我的关注"入口,数据源桥接 dfd-app 的 favorite-directory。
- * 收藏对象 = 资产 / 指标 / 特征 / 特征 / API / 集合,与原版"资产门户"定位一致。
- *
- * 2026-08-12 候选 #172 v3.0 C 级:TASK-20260811-CFC1B6FD
- *   - 跨包 import 修复:从 `'../../../../dfd-app/src/mock/shared/favorite-directory'`
- *     改为本地 `'./favorite-directory'`(DCA 端已复制完整文件,仅 6 行 resourcePath 改为 DCA 路由)
- *   - 上线后:把 mutator 替换为 HTTP 调用即可,业务方不感知。
+ * 2026-12 数据发现对齐数据管理：
+ *   - 基础数据与类型拆到 favorite-data.ts，作为唯一事实源；
+ *   - favorite-directory.ts 仅保留历史导入兼容与 HTTP mock；
+ *   - 发现页与工作台共享同一个响应式实例，新增/取消收藏立即互相可见。
  */
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import {
   FAVORITES,
   type FavoriteItem,
   type FavoriteResourceType,
   type FavoriteGroup,
   type FavoriteNotification
-} from './favorite-directory'
+} from './favorite-data'
 
-// ───────────────────────────── 响应式状态 ─────────────────────────────
 const _items = ref<FavoriteItem[]>(FAVORITES.map(f => ({ ...f, tags: [...f.tags] })))
-
-// 当前用户(默认;后续接 useUserStore)
 const _currentUserId = ref<string>('user-yunying')
 
-// ───────────────────────────── API ─────────────────────────────
+type FavoriteInput = Omit<FavoriteItem, 'id' | 'createTime' | 'visitCount' | 'lastVisitTime'>
+
 export const FavoriteStore = {
-  /** 全部收藏 */
-  getAll(): FavoriteItem[] {
-    return _items.value
-  },
+  /** 全部收藏（响应式副本） */
+  getAll(): FavoriteItem[] {return _items.value},
+  list(): FavoriteItem[] {return _items.value},
   /** 按用户筛选 */
   byUser(userId: string): FavoriteItem[] {
     return _items.value.filter(f => f.userId === userId)
@@ -38,19 +32,35 @@ export const FavoriteStore = {
   mine(): FavoriteItem[] {
     return _items.value.filter(f => f.userId === _currentUserId.value)
   },
-  /** 按类型筛选 */
+  /** 按资源类型 */
   byType(t: FavoriteResourceType): FavoriteItem[] {
     return _items.value.filter(f => f.userId === _currentUserId.value && f.resourceType === t)
   },
-  /** 取消收藏 */
-  remove(id: string): boolean {
-    const idx = _items.value.findIndex(f => f.id === id)
-    if (idx === -1) return false
-    _items.value.splice(idx, 1)
-    return true
+  byResourceType(t: FavoriteResourceType): FavoriteItem[] {
+    return _items.value.filter(f => f.resourceType === t)
+  },
+  byGroup(group: FavoriteGroup): FavoriteItem[] {
+    return _items.value.filter(f => f.group === group)
+  },
+  byUserGroup(userId: string, group: FavoriteGroup): FavoriteItem[] {
+    return _items.value.filter(f => f.userId === userId && f.group === group)
+  },
+  byTag(tag: string): FavoriteItem[] {
+    return _items.value.filter(f => f.tags.includes(tag))
+  },
+  byResource(type: FavoriteResourceType, resourceId: string): FavoriteItem[] {
+    return _items.value.filter(f => f.resourceType === type && f.resourceId === resourceId)
+  },
+  byId(id: string): FavoriteItem | undefined {
+    return _items.value.find(f => f.id === id)
+  },
+  isFavorited(userId: string, type: FavoriteResourceType, resourceId: string): boolean {
+    return _items.value.some(f =>
+      f.userId === userId && f.resourceType === type && f.resourceId === resourceId
+    )
   },
   /** 新增收藏 */
-  add(input: Omit<FavoriteItem, 'id' | 'createTime' | 'visitCount' | 'lastVisitTime'>) {
+  add(input: FavoriteInput) {
     const now = new Date().toISOString().slice(0, 10)
     const newOne: FavoriteItem = {
       id: 'fav_' + Date.now(),
@@ -62,6 +72,24 @@ export const FavoriteStore = {
     _items.value.unshift(newOne)
     return newOne
   },
+  /** 取消收藏 */
+  remove(id: string): boolean {
+    const idx = _items.value.findIndex(f => f.id === id)
+    if (idx === -1) {return false}
+    _items.value.splice(idx, 1)
+    return true
+  },
+  /** 已收藏则取消，否则添加 */
+  toggle(input: FavoriteInput): { item: FavoriteItem, added: boolean } | null {
+    const existed = _items.value.find(f =>
+      f.userId === input.userId && f.resourceType === input.resourceType && f.resourceId === input.resourceId
+    )
+    if (existed) {
+      this.remove(existed.id)
+      return { item: existed, added: false }
+    }
+    return { item: this.add(input), added: true }
+  },
   /** 访问 +1 */
   visit(id: string) {
     const f = _items.value.find(x => x.id === id)
@@ -70,19 +98,35 @@ export const FavoriteStore = {
       f.lastVisitTime = '刚刚'
     }
   },
-  /** 切当前用户(测试用) */
-  setCurrentUser(userId: string) {
-    _currentUserId.value = userId
+  stats(userId?: string) {
+    const list: FavoriteItem[] = userId
+      ? _items.value.filter(f => f.userId === userId)
+      : _items.value
+    const byGroup: Record<FavoriteGroup, number> = { personal: 0, team: 0, shared: 0 }
+    const byResourceType: Record<string, number> = {}
+    list.forEach(f => {
+      byGroup[f.group]++
+      byResourceType[f.resourceType] = (byResourceType[f.resourceType] || 0) + 1
+    })
+    return {
+      total: list.length,
+      byGroup,
+      byResourceType,
+      topFavorites: [...list]
+        .sort((a, b) => b.visitCount - a.visitCount)
+        .slice(0, 5)
+        .map(f => ({ id: f.id, name: f.resourceName, visitCount: f.visitCount }))
+    }
   },
-  getCurrentUser() {
-    return _currentUserId.value
-  }
+  /** 切当前用户(测试用) */
+  setCurrentUser(userId: string) {_currentUserId.value = userId},
+  getCurrentUser() {return _currentUserId.value}
 }
 
-// ───────────────────────────── 派生常量 ─────────────────────────────
+/** 资源类型文案：与数据管理「数据要素」分类保持一致 */
 export const FAVORITE_TYPES: { value: FavoriteResourceType; label: string; color: string }[] = [
   { value: 'metric', label: '指标', color: 'arcoblue' },
-  { value: 'variable', label: '特征', color: 'green' },
+  { value: 'variable', label: '变量', color: 'green' },
   { value: 'feature', label: '特征', color: 'purple' },
   { value: 'api', label: 'API', color: 'orange' },
   { value: 'table', label: '表', color: 'arcoblue' },
@@ -95,30 +139,24 @@ export const FAVORITE_TYPES: { value: FavoriteResourceType; label: string; color
 ]
 
 export const FAVORITE_GROUP_LABEL: Record<FavoriteGroup, string> = {
-  personal: '个人',
-  team: '团队',
-  shared: '共享'
+  personal: '个人', team: '团队', shared: '共享'
 }
 
 export const FAVORITE_GROUP_COLOR: Record<FavoriteGroup, string> = {
-  personal: 'gray',
-  team: 'arcoblue',
-  shared: 'purple'
+  personal: 'gray', team: 'arcoblue', shared: 'purple'
 }
 
 export const FAVORITE_NOTIFICATION_LABEL: Record<FavoriteNotification, string> = {
-  none: '不通知',
-  on_change: '变更时',
-  daily: '每日',
-  weekly: '每周'
+  none: '不通知', on_change: '变更时', daily: '每日', weekly: '每周'
 }
 
 export const FAVORITE_NOTIFICATION_COLOR: Record<FavoriteNotification, string> = {
-  none: 'gray',
-  on_change: 'red',
-  daily: 'orange',
-  weekly: 'green'
+  none: 'gray', on_change: 'red', daily: 'orange', weekly: 'green'
 }
 
-// 类型别名导出
-export type { FavoriteItem, FavoriteResourceType, FavoriteGroup, FavoriteNotification }
+export type {
+  FavoriteItem,
+  FavoriteResourceType,
+  FavoriteGroup,
+  FavoriteNotification
+} from './favorite-data'

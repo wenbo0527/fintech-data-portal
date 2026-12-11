@@ -369,7 +369,7 @@ const tableData = computed<ClassifyTableView | undefined>(() =>
 const goHome = () => router.push('/management/metadata/classify/sources')
 const goToTables = () => router.push(`/management/metadata/classify/tables/${systemId.value}`)
 
-// ---------- 血缘（演示 mock：ODS 贴源上游 + 同系统后续表下游） ----------
+// ---------- 血缘（分级目录内局部示意，不参与全局血缘口径；全局血缘统一读 lineage-view-store） ----------
 const lineageUpstream = computed<LineageNode[]>(() => {
   if (!tableData.value) return []
   // ODS 贴源层不在本分级目录内，仅作展示不可点击

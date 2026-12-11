@@ -1,0 +1,25 @@
+id: apply_data_permission
+version: 1.0.0
+title: 申请数据权限
+description: 发起表级数据权限申请，默认 dry_run，需审批后生效。
+layer: L4
+primitive: tool
+requiredScopes:
+  - permission:write
+owner: data-governance
+dryRun: true
+audit: write
+handler: data-community-app/api/permission.apply
+knowledgeRefs:
+  - 'asset://{assetId}'
+whenToUse: 员工明确要求申请某张表或字段的访问权限时使用；只生成申请单，不直接授权。
+whenNotToUse:
+  - 查询自己已有的权限
+  - 查询表结构
+examples:
+  - utterance: 帮我申请 user_profile 表的权限
+    args:
+      assetId: T1001
+      reason: 分析需要
+idempotencyKey: assetId
+deprecated: false

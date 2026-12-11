@@ -781,7 +781,6 @@ export function useBacktrackPersist() {
     selectedFile.value = null
     uploadedFile.value = null
     uploadFileList.value = []
-    fileList.value = []
     previewRows.value = []
     uploadDecrypted.value = false
     setStatus('待开始')

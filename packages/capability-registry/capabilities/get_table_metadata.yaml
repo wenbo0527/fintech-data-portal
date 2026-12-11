@@ -1,0 +1,25 @@
+id: get_table_metadata
+version: 1.0.0
+title: 查询表元数据
+description: 按表名返回字段清单、业务/开发口径、负责人、分级、质量分、上下架状态与血缘上下游摘要，数据来自 table-catalog-store。
+layer: L1
+primitive: tool
+requiredScopes:
+  - asset:read
+owner: data-platform
+dryRun: false
+audit: read
+handler: lineage-server/LineageRepository.getTable
+knowledgeRefs:
+  - 'asset://{table}'
+  - 'faq://kb-metric-vs-query'
+whenToUse: 员工询问某张表的字段、口径、负责人、敏感级别、质量分、是否上线时使用；需要字段级血缘时用 get_lineage。
+whenNotToUse:
+  - 查询指标定义或公式
+  - 查询字段的上游来源或下游影响
+  - 执行 SQL 查询数据
+examples:
+  - utterance: dim_user 表有哪些字段 谁负责
+    args:
+      table: dim_user
+deprecated: false

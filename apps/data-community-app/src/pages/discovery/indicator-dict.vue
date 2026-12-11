@@ -83,6 +83,7 @@ import MissingTicketModal from '@/components-dca/common/MissingTicketModal.vue'
 import { useMissingTicket } from '@/composables/useMissingTicket'
 // 注意：dca 自己的 mock 必须走 @/mock-dca（@/mock 与 @/pages 别名指向 dfd 项目）
 import { TableCatalogStore } from '@/mock-dca/shared/table-catalog-store'
+import { UnifiedMetricStore } from '@/mock-shared/unified-metric-store'
 
 const { showMissingTicketModal, ticketContext, showMissingTicket, handleMissingTicketConfirm } = useMissingTicket()
 const router = useRouter()
@@ -121,20 +122,15 @@ const CATEGORY_LABELS: Record<string, string> = {
 const CREDIT_RT = 'dws_metric_credit_rt'
 const DASHBOARD = 'ads_metric_dashboard'
 
-const allIndicators = ref<IndicatorItem[]>([
-  { id: 'm001', name: '核心一级资本充足率', type: 'regulatory', regulatoryCategory: 'cbirc_banking', reportName: '资本充足率报告', businessDefinition: '核心一级资本与风险加权资产的比例', statisticalPeriod: '月度', businessOwner: '风险管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm002', name: '一级资本充足率', type: 'regulatory', regulatoryCategory: 'cbirc_banking', reportName: '资本充足率报告', businessDefinition: '一级资本与风险加权资产的比例', statisticalPeriod: '月度', businessOwner: '风险管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm003', name: '资本充足率', type: 'regulatory', regulatoryCategory: 'cbirc_banking', reportName: '资本充足率报告', businessDefinition: '总资本与风险加权资产的比例', statisticalPeriod: '月度', businessOwner: '风险管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm004', name: '杠杆率', type: 'regulatory', regulatoryCategory: 'cbirc_banking', reportName: '杠杆率报告', businessDefinition: '一级资本与总资产的比例', statisticalPeriod: '季度', businessOwner: '风险管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm005', name: '流动性覆盖率', type: 'regulatory', regulatoryCategory: 'pboc_centralized', reportName: '流动性风险监管报告', businessDefinition: '优质流动性资产与未来30天净现金流出量的比例', statisticalPeriod: '月度', businessOwner: '资产负债管理部', technicalOwner: '数据平台组' },
-  { id: 'm006', name: '净稳定资金比例', type: 'regulatory', regulatoryCategory: 'pboc_centralized', reportName: '净稳定资金比例报告', businessDefinition: '可用稳定资金与所需稳定资金的比例', statisticalPeriod: '季度', businessOwner: '资产负债管理部', technicalOwner: '数据平台组' },
-  { id: 'm008', name: '不良贷款率', type: 'regulatory', regulatoryCategory: 'pboc_financial_base', reportName: '信贷资产质量报告', businessDefinition: '不良贷款余额与贷款总额的比例', statisticalPeriod: '季度', businessOwner: '信贷管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm011', name: '拨备覆盖率', type: 'regulatory', regulatoryCategory: 'pboc_financial_base', reportName: '贷款拨备率报表', businessDefinition: '贷款损失准备与不良贷款的比例', statisticalPeriod: '季度', businessOwner: '信贷管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm012', name: '加权平均利率-对公贷款', type: 'regulatory', regulatoryCategory: 'pboc_interest_rate', reportName: '利率报备检测分析', businessDefinition: '对公贷款加权平均利率', statisticalPeriod: '月度', businessOwner: '资产负债管理部', technicalOwner: '数据平台组', baseTable: CREDIT_RT },
-  { id: 'm015', name: '月活跃用户数', type: 'business_core', regulatoryCategory: '', reportName: '产品运营报告', businessDefinition: '当月有交易或登录行为的去重用户数', statisticalPeriod: '月度', businessOwner: '产品运营部', technicalOwner: '数据平台组', baseTable: DASHBOARD },
-  { id: 'm016', name: '交易额', type: 'business_core', regulatoryCategory: '', reportName: '产品运营报告', businessDefinition: '统计周期内所有成功交易的金额总和', statisticalPeriod: '日度', businessOwner: '产品运营部', technicalOwner: '数据平台组', baseTable: DASHBOARD },
-  { id: 'm018', name: '授信通过率', type: 'business_core', regulatoryCategory: '', reportName: '风控运营报告', businessDefinition: '授信申请通过数量与申请总量的比例', statisticalPeriod: '月度', businessOwner: '风控运营部', technicalOwner: '数据平台组', baseTable: CREDIT_RT }
-])
+const allIndicators = ref<IndicatorItem[]>(
+  UnifiedMetricStore.toDictItems().map(m => ({
+    ...m,
+    regulatoryCategory: m.regulatoryCategory === '银保监会' ? 'cbirc_banking' : '',
+    baseTable: m.baseTable && TableCatalogStore.byName(m.baseTable)
+      ? m.baseTable
+      : (m.type === 'regulatory' ? CREDIT_RT : DASHBOARD)
+  })) as IndicatorItem[]
+)
 
 const filteredList = computed(() => {
   let result = allIndicators.value

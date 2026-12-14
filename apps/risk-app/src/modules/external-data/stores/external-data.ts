@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { getEvaluationReports, getEvaluationReportDetail, createEvaluationReport, getRegisteredProducts, publishReport, archiveReport } from '@/modules/external-data/api/evaluation'
 import { saveArchiveProduct, transitionArchiveStatus, checkTechProfileComplete } from '@/modules/external-data/api/archiveProduct'
 import type { ArchiveProduct, ArchiveStatus } from '@/modules/external-data/mock/archiveProducts'
+import { buildOfflineApprovalSeed } from '@/modules/external-data/mock/offlineApproval'
 import {
   getTasks, getTaskDetail, createTask, updateTaskProgress,
   type Task, type TaskConfig,
@@ -436,13 +437,34 @@ export const useExternalDataStore = defineStore('externalData', {
           ]
           return configs.map((cfg, i) => {
             const itemCreatedAt = new Date(new Date(createdAt).getTime() - i * 6 * 60 * 60 * 1000).toISOString()
+            const serviceName = `${p.name}-${cfg.label}`
+            const backid = cfg.serviceType === '外数离线回溯申请'
+              ? `BACK${itemCreatedAt.slice(0, 10).replace(/-/g, '')}${String(idx + 1).padStart(3, '0')}`
+              : ''
+            const completedAt = cfg.status === 'completed' ? new Date(now - (idx + 1) * 12 * 60 * 60 * 1000).toISOString() : ''
+            // 离线回溯补齐审批流 mock（审批节点 / 费用快参考 / 邮件正文 / 落库校验），在线调用无审批流
+            const applyData = cfg.serviceType === '外数离线回溯申请'
+              ? buildOfflineApprovalSeed({
+                  backid,
+                  serviceName,
+                  productName: p.name || `外数产品-${idx + 1}`,
+                  productCode: String(p.productCode || p.id || ''),
+                  interfaceNo: String(p.interfaceNo || ''),
+                  cooperationOrg: String(p.cooperationOrg || ''),
+                  supplier: String(p.supplier || ''),
+                  unitPrice: Number(p.unitPrice || 0.01),
+                  sampleRows: cfg.sampleCount,
+                  status: cfg.status as 'approving' | 'completed',
+                  creator: ['张三', '李四', '王五'][idx % 3] || '当前用户',
+                  createdAt: itemCreatedAt,
+                  completedAt,
+                })
+              : { sampleSummary: { count: 1, rows: cfg.sampleCount } }
             return {
               id: `SVC-${p.productCode || p.id || idx + 1}-${i}`,
-              name: `${p.name}-${cfg.label}`,
+              name: serviceName,
               serviceType: cfg.serviceType,
-              backid: cfg.serviceType === '外数离线回溯申请'
-                ? `BACK${itemCreatedAt.slice(0, 10).replace(/-/g, '')}${String(idx + 1).padStart(3, '0')}`
-                : '',
+              backid,
               relatedProduct: p.name || `外数产品-${idx + 1}`,
               // 稳定锚点：展示名可能改，productCode/id/接口号才是与外数档案的关联键
               relatedProductId: String(p.productCode || p.id || ''),
@@ -451,9 +473,9 @@ export const useExternalDataStore = defineStore('externalData', {
               status: cfg.status,
               creator: ['张三', '李四', '王五'][idx % 3],
               createdAt: itemCreatedAt,
-              completedAt: cfg.status === 'completed' ? new Date(now - (idx + 1) * 12 * 60 * 60 * 1000).toISOString() : '',
+              completedAt,
               sampleCount: cfg.sampleCount,
-              applyData: { sampleSummary: { count: 1, rows: cfg.sampleCount } },
+              applyData,
             }
           })
         })

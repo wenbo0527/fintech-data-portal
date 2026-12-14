@@ -209,7 +209,7 @@
               <div v-for="group in feeGroups" :key="group.externalData" class="fee-group">
                 <div class="fee-group-title">
                   外部数据：{{ group.externalData }}
-                  <span class="dim">数源 {{ group.source }} · 产品单价 {{ money(group.unitPrice) }} 元/条</span>
+                  <span class="dim">数源 {{ group.source }}</span>
                 </div>
                 <a-table :data="group.rows" :pagination="false" row-key="sampleName" size="small">
                   <template #columns>
@@ -217,13 +217,13 @@
                     <a-table-column title="有效样本量" :width="120">
                       <template #cell="{ record }">{{ record.validRows.toLocaleString() }}</template>
                     </a-table-column>
+                    <a-table-column title="档案记录单价" :width="120">
+                      <template #cell="{ record }">{{ money(record.unitPrice) }} 元/条</template>
+                    </a-table-column>
                     <a-table-column title="折扣" :width="110">
                       <template #cell="{ record }">
                         <a-input-number v-model="record.override.discount" size="mini" :min="0" :max="1" :step="0.05" style="width: 92px" />
                       </template>
-                    </a-table-column>
-                    <a-table-column title="最终单价" :width="110">
-                      <template #cell="{ record }">{{ money(finalUnitPrice(record)) }} 元/条</template>
                     </a-table-column>
                     <a-table-column title="测试实际单价" :width="140">
                       <template #cell="{ record }">

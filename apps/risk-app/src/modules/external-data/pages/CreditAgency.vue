@@ -105,59 +105,59 @@
         <a-divider orientation="left">基础信息</a-divider>
         <a-row :gutter="16">
           <a-col :span="12">
-            <a-form-item label="机构编码" field="agencyCode" required :help="isEdit ? '机构编码创建后锁定，不可修改' : '同一机构编码不可重复'">
-              <a-input v-model="form.agencyCode" :disabled="isEdit" placeholder="如 BH / PD / QT" allow-clear />
+            <a-form-item label="机构编码" field="agencyCode" required :help="isEdit ? '机构唯一标识，创建后不可修改' : '机构唯一标识，需全局唯一且创建后不可修改'">
+              <a-input v-model="form.agencyCode" :disabled="isEdit" placeholder="如 BH、PD、QT" allow-clear />
             </a-form-item>
           </a-col>
           <a-col :span="12">
             <a-form-item label="机构名称" field="agencyName" required>
-              <a-input v-model="form.agencyName" placeholder="请输入机构全称" allow-clear />
+              <a-input v-model="form.agencyName" placeholder="请输入机构全称，如百行征信有限公司" allow-clear />
             </a-form-item>
           </a-col>
         </a-row>
         <a-row :gutter="16">
           <a-col :span="12">
-            <a-form-item label="社会统一征信编号" field="licenseNo" required help="作为准入校验字段">
-              <a-input v-model="form.licenseNo" placeholder="请输入社会统一征信编号" allow-clear />
+            <a-form-item label="社会统一征信编号" field="licenseNo" required help="用于准入校验，请按许可证书面信息填写">
+              <a-input v-model="form.licenseNo" placeholder="如 JC证-JXKP-2023-0001" allow-clear />
             </a-form-item>
           </a-col>
         </a-row>
-        <a-form-item label="路径管理策略" field="pathStrategy" help="钱塘等机构会定期自动清理历史路径文件，选中此类机构时落库页面会提示及时处理">
+        <a-form-item label="路径管理策略" field="pathStrategy" help="决定历史路径文件是否由系统定期清理；选择自动清理时，落库页面会提示及时下载处理">
           <a-radio-group v-model="form.pathStrategy">
-            <a-radio value="fixed">固定保留（download 目录，历史文件不自动清理）</a-radio>
+            <a-radio value="fixed">固定保留（download 目录文件不自动清理）</a-radio>
             <a-radio value="auto_clean">自动清理（定期清理历史路径文件）</a-radio>
           </a-radio-group>
         </a-form-item>
         <a-form-item label="备注">
-          <a-textarea v-model="form.remark" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="补充说明" />
+          <a-textarea v-model="form.remark" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="可填写对接人、文件命名约定等补充说明" />
         </a-form-item>
 
         <a-divider orientation="left">SFTP 连接配置</a-divider>
         <a-alert type="info" style="margin-bottom: 16px">
-          保存前必须通过 SFTP 连接测试；修改任一 SFTP 参数后需重新测试（R05 / R09）。
-          同一台 SFTP 上两个方向各占一个目录：下载目录取机构回传文件，上传目录交我方样本文件。
+          保存前请完成连接测试；修改 IP、端口、账号或目录后需重新测试。
+          下载目录用于接收机构回传文件，上传目录用于存放我方提交的样本文件，两者需在同一 SFTP 服务下分别配置。
         </a-alert>
         <a-row :gutter="16">
           <a-col :span="16">
-            <a-form-item label="IP 地址" field="sftp.host" required>
+            <a-form-item label="IP 地址" field="sftp.host" required help="机构提供的 SFTP 服务器地址">
               <a-input v-model="form.sftp.host" placeholder="如 10.21.8.31" allow-clear />
             </a-form-item>
           </a-col>
           <a-col :span="8">
             <a-form-item label="端口" field="sftp.port" required>
-              <a-input-number v-model="form.sftp.port" :min="1" :max="65535" style="width: 100%" />
+              <a-input-number v-model="form.sftp.port" :min="1" :max="65535" style="width: 100%" placeholder="如 22" />
             </a-form-item>
           </a-col>
         </a-row>
         <a-row :gutter="16">
           <a-col :span="12">
             <a-form-item label="用户名" field="sftp.username" required>
-              <a-input v-model="form.sftp.username" placeholder="请输入 SFTP 用户名" allow-clear />
+              <a-input v-model="form.sftp.username" placeholder="机构分配的登录用户名" allow-clear />
             </a-form-item>
           </a-col>
           <a-col :span="12">
             <a-form-item label="密码 / 密钥" field="sftp.password" required>
-              <a-input-password v-model="form.sftp.password" placeholder="请输入 SFTP 密码或私钥" allow-clear />
+              <a-input-password v-model="form.sftp.password" placeholder="按机构提供方式填写密码或私钥" allow-clear />
             </a-form-item>
           </a-col>
         </a-row>
@@ -168,7 +168,7 @@
               label="下载目录（机构回传）"
               field="sftp.downloadDirectory"
               required
-              help="外数回溯落库向导从该目录拉取结果文件；末尾可省略 /，系统自动补齐"
+              help="回溯落库向导从该目录拉取机构回传文件；路径末尾的 / 可省略，保存时自动补齐"
             >
               <a-input
                 v-model="form.sftp.downloadDirectory"
@@ -183,7 +183,7 @@
               label="上传目录（我方提交）"
               field="sftp.uploadDirectory"
               required
-              help="我方上传样本文件 / 申请清单到这里等机构取数；机构未单独告知时按同一根目录下的 upload 子目录填写"
+              help="我方将样本文件、申请清单上传至此目录供机构取数；未单独指定时通常与下载目录同级，命名为 upload"
             >
               <a-input v-model="form.sftp.uploadDirectory" placeholder="如 /sftp/external_retro/baihang/upload/" allow-clear />
             </a-form-item>
@@ -197,11 +197,11 @@
             </a-button>
             <a-tag v-if="testPassed" color="green">
               <template #icon><icon-check-circle-fill /></template>
-              连接测试已通过
+              连接正常，可保存
             </a-tag>
             <a-tag v-else-if="testFailed" color="red">
               <template #icon><icon-close-circle-fill /></template>
-              连接测试未通过
+              连接失败，请检查参数后重试
             </a-tag>
           </a-space>
         </a-form-item>

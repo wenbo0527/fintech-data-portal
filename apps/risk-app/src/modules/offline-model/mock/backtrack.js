@@ -15,8 +15,10 @@ export const BACKTRACK_STATUS = {
   PARTIAL_SUCCESS: 'partial_success'
 }
 
-// 任务tag枚举：泉州周期跑批为固定周期；单次回溯支持多选
-export const TASK_TAGS = ['授信', '支用', '反欺诈', '贷后', '营销', '泉州周期跑批', '单次回溯']
+// 任务tag枚举：仅保留业务场景 tag；征信模型样本表只校验 report_no
+export const TASK_TAGS = ['授信', '支用', '调额', '管控', '贷后', '征信模型']
+// 周期回溯任务tag：单选；授信/支用/调额走 online 标准表，管控/贷后走 offline 标准表，征信模型只校验 report_no
+export const PERIODIC_TASK_TAGS = [...TASK_TAGS]
 
 // 来源表类型：外数底表 / 外数宽表的字段都需要额外填写「缓存天数」来定位取数分区
 // 差别：外数底表按表统一缓存天数（可批量覆盖），外数宽表按外数列独立缓存天数（列间不联动）
@@ -326,7 +328,7 @@ function seedBulkInputMappings(count = 700) {
         { label: '模型标准表', table: 'dw.risk_model_single_credit_score_service' },
       ],
       // 任务tag
-      taskTags: ['授信', '单次回溯'],
+      taskTags: ['授信'],
       // 主模型分指定（outputs 含 score/label 多分值）
       mainScoreField: 'score',
       // 样本表字段校验结果
@@ -384,7 +386,7 @@ function seedBulkInputMappings(count = 700) {
         { label: '模型标准表', table: 'dw.risk_model_single_risk_score_v2' },
       ],
       // 任务tag（周期任务首次配置沿用）
-      taskTags: ['支用', '反欺诈'],
+      taskTags: ['支用'],
       // 主模型分指定
       mainScoreField: 'score',
       periodicity: 'daily',
@@ -470,7 +472,7 @@ function seedBulkInputMappings(count = 700) {
         { label: '模型标准表', table: 'dw.risk_model_single_credit_score_v3' },
       ],
       // 任务tag
-      taskTags: ['反欺诈', '单次回溯'],
+      taskTags: ['授信'],
       // 主模型分指定
       mainScoreField: 'score'
     }
@@ -580,7 +582,7 @@ function seedBulkInputMappings(count = 700) {
         { label: '多模型汇总表', table: 'dw.risk_model_summary' },
         { label: '模型标准表', table: 'dw.risk_model_single_bulk_feature_score_service' },
       ],
-      taskTags: ['额度'],
+      taskTags: ['调额'],
       mainScoreField: 'score'
     }
   }
@@ -732,6 +734,7 @@ export default {
   getOperationLogs,
   BACKTRACK_STATUS,
   TASK_TAGS,
+  PERIODIC_TASK_TAGS,
   REQUIRED_FIELD_DEFS,
   SOURCE_TABLE_TYPES,
   BACKTRACK_SOURCE_TABLES,

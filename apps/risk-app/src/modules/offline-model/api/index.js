@@ -149,6 +149,7 @@ export const backtrackAPI = {
 
   // 回溯配置相关枚举（任务tag / 必填字段）
   getTaskTags: () => mockAPI.backtrack.TASK_TAGS,
+  getPeriodicTaskTags: () => mockAPI.backtrack.PERIODIC_TASK_TAGS,
   getRequiredFieldDefs: () => mockAPI.backtrack.REQUIRED_FIELD_DEFS,
   // 步骤四必填字段映射：来源表字典、表类型、日期关联锚点及派生 helper
   getSourceTableTypes: () => mockAPI.backtrack.SOURCE_TABLE_TYPES,

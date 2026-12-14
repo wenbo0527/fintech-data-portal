@@ -118,10 +118,10 @@
           </template>
           <a-form layout="vertical">
             <!-- 落库模式开关：标准化 vs 临时（备用） -->
-            <a-form-item label="落库模式" extra="标准化落库写入治理表（dw.*），一个模型同时写多模型汇总表与模型标准表；临时落库写到临时表（不删表），仅供验证与应急取数">
+            <a-form-item label="落库模式" extra="默认随回溯模式选择：单次回溯默认临时落库（写临时表、不删表，仅供验证与应急取数）；周期回溯默认标准化落库（写治理表 dw.*，含模型标准表与多模型汇总表）。也可手动调整。">
               <a-radio-group v-model="landingForm.mode" @change="onLandingModeChange">
-                <a-radio value="standard">标准化落库<span class="mode-hint">（默认，写入模型标准表 + 多模型汇总表）</span></a-radio>
-                <a-radio value="temp">临时落库<span class="mode-hint">（备用，不删表、不进血缘与治理清单）</span></a-radio>
+                <a-radio value="standard">标准化落库<span class="mode-hint">（周期回溯默认，写入模型标准表 + 多模型汇总表）</span></a-radio>
+                <a-radio value="temp">临时落库<span class="mode-hint">（单次回溯默认，不删表、不进血缘与治理清单）</span></a-radio>
               </a-radio-group>
             </a-form-item>
 
@@ -172,10 +172,20 @@
             <a-form-item
               label="任务tag"
               :extra="createMode === CREATE_MODES.PERIODIC
-                ? '周期任务：泉州周期跑批按固定周期执行，首次配置选择后沿用'
-                : '单次回溯支持多选任务tag'"
+                ? '周期回溯单选：授信 / 支用 / 调额为 online（需校验 flow_id）；管控 / 贷后为 offline（不校验 flow_id）；征信模型仅校验 report_no'
+                : '单次回溯支持多选任务tag；征信模型仅校验 report_no'"
             >
               <a-select
+                v-if="createMode === CREATE_MODES.PERIODIC"
+                v-model="selectedPeriodicTag"
+                placeholder="请选择任务tag（单选）"
+                allow-clear
+                style="width: 100%; max-width: 480px;"
+              >
+                <a-option v-for="tag in periodicTaskTagOptions" :key="tag" :value="tag">{{ tag }}</a-option>
+              </a-select>
+              <a-select
+                v-else
                 v-model="taskTags"
                 placeholder="选择任务tag（支持多选）"
                 multiple
@@ -184,8 +194,8 @@
               >
                 <a-option v-for="tag in taskTagOptions" :key="tag" :value="tag">{{ tag }}</a-option>
               </a-select>
-              <div v-if="isQuanzhouFixedPeriod" class="field-hint" style="margin-top: 6px;">
-                泉州周期跑批为固定周期：每月 15 日 02:00 执行，周期配置不可修改。
+              <div v-if="periodicTagTableHint" class="field-hint" style="margin-top: 6px;">
+                {{ periodicTagTableHint }}
               </div>
             </a-form-item>
           </a-form>
@@ -205,7 +215,7 @@
               <!-- 左：执行频率 -->
               <a-col :span="8">
                 <a-form-item label="执行频率" required>
-                  <a-radio-group v-model="sampleForm.periodicity" :disabled="isQuanzhouFixedPeriod" style="flex-direction: column; align-items: flex-start;">
+                  <a-radio-group v-model="sampleForm.periodicity" style="flex-direction: column; align-items: flex-start;">
                     <a-radio value="daily">每日</a-radio>
                     <a-radio value="weekly">每周</a-radio>
                     <a-radio value="monthly">每月</a-radio>
@@ -225,7 +235,7 @@
                 </a-form-item>
                 <!-- 每月具体日期 -->
                 <a-form-item v-if="sampleForm.periodicity === 'monthly'" label="选择日期" required>
-                  <a-select v-model="sampleForm.monthDays" placeholder="选择日期" multiple allow-clear :disabled="isQuanzhouFixedPeriod" style="width: 100%;">
+                  <a-select v-model="sampleForm.monthDays" placeholder="选择日期" multiple allow-clear style="width: 100%;">
                     <a-option v-for="d in monthDayOptions" :key="d" :value="d">{{ d }}号</a-option>
                   </a-select>
                 </a-form-item>
@@ -234,14 +244,14 @@
               <!-- 中：触发方式 -->
               <a-col :span="8">
                 <a-form-item label="触发方式" required>
-                  <a-radio-group v-model="sampleForm.triggerType" :disabled="isQuanzhouFixedPeriod" style="flex-direction: column; align-items: flex-start;">
+                  <a-radio-group v-model="sampleForm.triggerType" style="flex-direction: column; align-items: flex-start;">
                     <a-radio value="schedule">定时触发</a-radio>
                     <a-radio value="subscribe">订阅袋鼠云任务</a-radio>
                   </a-radio-group>
                 </a-form-item>
                 <!-- 定时配置 -->
                 <a-form-item v-if="sampleForm.triggerType === 'schedule'" label="执行时间">
-                  <a-time-picker v-model="sampleForm.scheduleTime" format="HH:mm" placeholder="选择执行时间" :disabled="isQuanzhouFixedPeriod" style="width: 100%;" />
+                  <a-time-picker v-model="sampleForm.scheduleTime" format="HH:mm" placeholder="选择执行时间" style="width: 100%;" />
                 </a-form-item>
                 <!-- 订阅配置 -->
                 <a-form-item v-if="sampleForm.triggerType === 'subscribe'" label="选择袋鼠云任务">
@@ -864,8 +874,18 @@ const tableColumnDefs = [
 ]
 const tableLoading = ref(false)
 const tableInputStatus = ref('')
-const requiredSampleFields = ['cust_id', 'flow_id', 'cert_no', 'mobile', 'name', 'business_code']
-const sampleFieldValidation = computed(() => requiredSampleFields.map((field) => {
+const BASE_SAMPLE_FIELDS = ['cust_id', 'cert_no', 'mobile', 'name', 'business_code']
+/** 样本表校验字段：online 场景要求 flow_id 存在；周期 offline（管控/贷后）不校验 flow_id */
+const requiredSampleFields = computed(() => {
+  if (taskTags.value.includes(CREDIT_MODEL_TAG)) {
+    return ['report_no']
+  }
+  if (createMode.value === CREATE_MODES.PERIODIC && PERIODIC_OFFLINE_TAGS.includes(taskTags.value[0])) {
+    return [...BASE_SAMPLE_FIELDS]
+  }
+  return [...BASE_SAMPLE_FIELDS, 'flow_id']
+})
+const sampleFieldValidation = computed(() => requiredSampleFields.value.map((field) => {
   const col = tableColumns.value.find((c) => c.name === field)
   return { field, present: !!col, type: col?.type || '' }
 }))
@@ -1121,10 +1141,18 @@ const autoMatchFromSample = () => {
 
 // ============ 回溯任务配置：新增字段 ============
 // 落表目标（默认同时勾选 多模型汇总表 + 模型标准表）
-// mode：'standard' 标准化落库（默认） / 'temp' 临时落库，后者写临时表且不删表，与治理链路解耦
+// mode：'standard' 标准化落库 / 'temp' 临时落库，后者写临时表且不删表，与治理链路解耦
 const LANDING_MODES = { STANDARD: 'standard', TEMP: 'temp' }
+/** 周期回溯任务 tag：授信/支用/调额 → online 标准表；管控/贷后 → offline 标准表；征信模型仅校验 report_no */
+const CREDIT_MODEL_TAG = '征信模型'
+const PERIODIC_ONLINE_TAGS = ['授信', '支用', '调额']
+const PERIODIC_OFFLINE_TAGS = ['管控', '贷后']
+const PERIODIC_TASK_TAG_VALUES = [...PERIODIC_ONLINE_TAGS, ...PERIODIC_OFFLINE_TAGS, CREDIT_MODEL_TAG]
+/** 落库模式默认值：单次回溯走临时落库，周期回溯走标准化落库 */
+const defaultLandingMode = (mode = createMode.value) =>
+  mode === CREATE_MODES.SINGLE ? LANDING_MODES.TEMP : LANDING_MODES.STANDARD
 const landingForm = ref({
-  mode: LANDING_MODES.STANDARD,
+  mode: defaultLandingMode(),
   summary: true,
   singleModel: true,
   partitionField: 'dt',
@@ -1132,7 +1160,7 @@ const landingForm = ref({
   tempTable: ''
 })
 
-// 标准化落库：按模型固定一张汇总表 + 一张模型标准表，不区分实时/离线
+// 标准化落库：一张多模型汇总表 + 一张模型标准表；周期回溯按任务 tag 区分 online / offline 标准表
 const landingTableNames = computed(() => {
   if (landingForm.value.mode === LANDING_MODES.TEMP) {
     const t = landingForm.value.tempTable?.trim()
@@ -1141,9 +1169,13 @@ const landingTableNames = computed(() => {
   const modelKey = (modelForm.value.serviceName || 'model')
     .replace(/[^a-zA-Z0-9_]+/g, '_')
     .toLowerCase()
+  const offlinePeriodic = createMode.value === CREATE_MODES.PERIODIC && PERIODIC_OFFLINE_TAGS.includes(taskTags.value[0])
+  const standardLabel = offlinePeriodic
+    ? 'offline 模型标准表（标准版）'
+    : createMode.value === CREATE_MODES.PERIODIC ? 'online 模型标准表' : '模型标准表'
   return [
     { label: '多模型汇总表', table: 'dw.risk_model_summary' },
-    { label: '模型标准表', table: `dw.risk_model_single_${modelKey}` },
+    { label: standardLabel, table: `dw.risk_model_single${offlinePeriodic ? '_offline' : ''}_${modelKey}` },
   ]
 })
 
@@ -1172,20 +1204,29 @@ const fillDefaultTempTable = () => {
   landingForm.value.tempTable = `tmp.risk_model_backtrack_${svc}_${ymd}`
 }
 
-// 任务tag：泉州周期跑批使用固定周期；单次回溯支持多选
+// 任务tag：周期回溯单选且按 tag 落 online/offline 标准表；单次回溯支持多选
 const taskTags = ref([])
 const taskTagOptions = ref([])
-const QUANZHOU_PERIODIC_TAG = '泉州周期跑批'
-const isQuanzhouFixedPeriod = computed(() =>
-  createMode.value === CREATE_MODES.PERIODIC && taskTags.value.includes(QUANZHOU_PERIODIC_TAG)
-)
-watch(isQuanzhouFixedPeriod, (fixed) => {
-  if (!fixed) return
-  sampleForm.value.periodicity = 'monthly'
-  sampleForm.value.monthDays = ['15']
-  sampleForm.value.triggerType = 'schedule'
-  sampleForm.value.scheduleTime = '02:00'
-}, { immediate: true })
+const periodicTaskTagOptions = ref([])
+/** 周期回溯单选：a-select 的单值 ↔ taskTags 数组，提交结构保持不变 */
+const selectedPeriodicTag = computed({
+  get: () => taskTags.value[0] || undefined,
+  set: (value) => { taskTags.value = value ? [value] : [] },
+})
+const periodicTagTableHint = computed(() => {
+  if (createMode.value !== CREATE_MODES.PERIODIC
+    || landingForm.value.mode !== LANDING_MODES.STANDARD
+    || !taskTags.value.length) {
+    return ''
+  }
+  const table = landingTableNames.value.find((item) => item.table !== 'dw.risk_model_summary')?.table || ''
+  if (taskTags.value[0] === CREDIT_MODEL_TAG) {
+    return `将写入 online 模型标准表：${table}；样本表仅需 report_no`
+  }
+  return PERIODIC_OFFLINE_TAGS.includes(taskTags.value[0])
+    ? `将写入 offline 模型标准表（标准版）：${table}；样本表不校验 flow_id`
+    : `将写入 online 模型标准表：${table}；样本表需包含 flow_id`
+})
 // 主模型分指定
 const mainScoreField = ref('')
 const requiredFieldDefs = ref([])
@@ -1370,6 +1411,7 @@ const handleTableValidate = async () => {
     'dw.risk_sample': [
       { name: 'cust_id', type: 'varchar(32)', comment: '客户ID' },
       { name: 'flow_id', type: 'varchar(32)', comment: '流水号' },
+      { name: 'report_no', type: 'varchar(64)', comment: '征信报告编号' },
       { name: 'product_id', type: 'varchar(20)', comment: '产品ID' },
       { name: 'data_dt', type: 'date', comment: '数据日期' },
       { name: 'business_code', type: 'varchar(20)', comment: '业务编码' },
@@ -1490,6 +1532,7 @@ loadModelFileFormats()
 // 加载回溯配置枚举（任务tag / 必填字段 / 来源表字典 / 日期关联锚点 / 入参来源字典）
 const loadEnumOptions = () => {
   taskTagOptions.value = backtrackAPI.getTaskTags() || []
+  periodicTaskTagOptions.value = backtrackAPI.getPeriodicTaskTags() || []
   requiredFieldDefs.value = backtrackAPI.getRequiredFieldDefs() || []
   sourceTables.value = backtrackAPI.getSourceTables() || []
   sourceTableTypes.value = backtrackAPI.getSourceTableTypes() || {}
@@ -1569,21 +1612,32 @@ const prefillFromCopy = async (copyFromId) => {
       })
     }
 
-    // 回填落表目标（兼容历史无 mode 的旧任务 → 默认标准化）
+    // 回填落表目标：复制任务沿用源任务的落库模式；历史配置未记录时按回溯模式取默认值
     if (cfg.landingForm) {
       landingForm.value = {
-        mode: cfg.landingForm.mode === LANDING_MODES.TEMP ? LANDING_MODES.TEMP : LANDING_MODES.STANDARD,
+        mode: cfg.landingForm.mode === LANDING_MODES.TEMP
+          ? LANDING_MODES.TEMP
+          : cfg.landingForm.mode === LANDING_MODES.STANDARD
+            ? LANDING_MODES.STANDARD
+            : defaultLandingMode(mode),
         summary: !!cfg.landingForm.summary,
         singleModel: cfg.landingForm.singleModel !== false,
         partitionField: cfg.landingForm.partitionField || 'dt',
         partitionValue: cfg.landingForm.partitionValue || '',
         tempTable: cfg.landingForm.tempTable || ''
       }
+    } else {
+      // 历史任务没有落表配置时，按源任务的回溯模式取默认落库模式
+      landingForm.value.mode = defaultLandingMode(mode)
     }
-    // 回填任务tag（兼容历史 sceneTags）
+    // 回填任务tag（兼容历史 sceneTags）；周期回溯只保留一个合法 tag
     taskTags.value = Array.isArray(cfg.taskTags)
       ? [...cfg.taskTags]
       : Array.isArray(cfg.sceneTags) ? [...cfg.sceneTags] : []
+    if (mode === CREATE_MODES.PERIODIC) {
+      const tag = taskTags.value.find((t) => PERIODIC_TASK_TAG_VALUES.includes(t))
+      taskTags.value = tag ? [tag] : []
+    }
     // 回填主模型分
     if (cfg.mainScoreField) mainScoreField.value = cfg.mainScoreField
 
@@ -1734,6 +1788,11 @@ const handleSubmit = async () => {
     if (createMode.value === CREATE_MODES.PERIODIC) {
       if (!sampleForm.value.taskStartDate) errors.push('请选择任务执行开始时间')
       if (!sampleForm.value.taskEndDate) errors.push('请选择任务执行结束时间')
+      if (!taskTags.value.length) {
+        errors.push('请选择任务tag（单选）')
+      } else if (!PERIODIC_TASK_TAG_VALUES.includes(taskTags.value[0])) {
+        errors.push('周期任务tag需为授信、支用、调额、管控或贷后')
+      }
     }
     // 落库模式校验：临时落库必须有临时表名；标准化落库至少选中一个目标（与既往行为一致）
     if (landingForm.value.mode === LANDING_MODES.TEMP) {
@@ -1793,13 +1852,13 @@ const handleSubmit = async () => {
         singleModel: true,
       },
       landingTables: landingTableNames.value.map((item) => ({ ...item })),
-      // 任务tag（单次回溯支持多选）
+      // 任务tag：周期回溯单选（决定 online/offline 标准表），单次回溯支持多选
       taskTags: [...taskTags.value],
       // 主模型分指定
       mainScoreField: mainScoreField.value,
       // 样本表字段校验结果
       sampleValidation: {
-        requiredFields: [...requiredSampleFields],
+        requiredFields: [...requiredSampleFields.value],
         missingFields: [...missingSampleFields.value],
         passed: sampleValidationPassed.value,
       },
@@ -1829,6 +1888,15 @@ const handleSubmit = async () => {
 
 const handleModeChange = (mode) => {
   sampleForm.value.mode = mode
+  // 切换回溯模式时，落库模式回到该模式的默认选择，并按需预置临时表名
+  const nextLandingMode = defaultLandingMode(mode)
+  landingForm.value.mode = nextLandingMode
+  onLandingModeChange(nextLandingMode)
+  // 周期回溯只允许一个白名单 tag；旧的多选值只保留第一个合法项
+  if (mode === CREATE_MODES.PERIODIC) {
+    const tag = taskTags.value.find((t) => PERIODIC_TASK_TAG_VALUES.includes(t))
+    taskTags.value = tag ? [tag] : []
+  }
 }
 
 const handleCancel = () => {

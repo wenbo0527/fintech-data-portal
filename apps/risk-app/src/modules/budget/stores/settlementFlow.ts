@@ -14,6 +14,12 @@ export interface ReconcileItem {
   originalProductName?: string
   matchedProductCode?: string
   matchedProductName?: string
+  /** 匹配记录阶段确认的关联合同与唯一单价/减免量 */
+  matchedContractId?: string
+  matchedContractNo?: string
+  matchedContractName?: string
+  confirmedUnitPrice?: number
+  confirmedDiscount?: number
   systemAmount: number
   externalAmount: number
   externalUnitPrice?: number
@@ -25,6 +31,35 @@ export interface ReconcileItem {
 
 export interface ReconcileSnapshot {
   items: ReconcileItem[]
+  createdAt: string
+}
+
+/** 匹配记录：一条外数对应一条记录，展示近 3 条候选合同并确认唯一单价/减免量 */
+export interface MatchRecord {
+  key: string
+  productCode: string
+  productName: string
+  billUnitPrice: number
+  billDiscount: number
+  usage: number
+  selectedContractId: string
+  confirmedUnitPrice: number
+  confirmedDiscount: number
+  candidates: Array<{
+    contractId: string
+    contractNo: string
+    contractName: string
+    signDate: string
+    validUntil: string
+    unitPrice: number
+    billingType: string
+    remainingFree: number
+    inEffect: boolean
+  }>
+}
+
+export interface MatchSnapshot {
+  items: MatchRecord[]
   createdAt: string
 }
 
@@ -55,6 +90,7 @@ function keyOf(supplierId: string, month: string) { return `${supplierId}-${mont
 export const useSettlementFlowStore = defineStore('settlementFlow', {
   state: () => ({
     costingByKey: {} as Record<string, CostingSnapshot>,
+    matchByKey: {} as Record<string, MatchSnapshot>,
     reconcileByKey: {} as Record<string, ReconcileSnapshot>,
     writeoffByKey: {} as Record<string, WriteoffSnapshot>,
     reimbursementByKey: {} as Record<string, ReimbursementSnapshot>,
@@ -67,6 +103,7 @@ export const useSettlementFlowStore = defineStore('settlementFlow', {
   getters: {
     currentStep(state) { return ['costing','reconcile','writeoff', 'reimbursement'][state.currentStepIndex] as 'costing'|'reconcile'|'writeoff'|'reimbursement' },
     getCosting: (state) => (supplierId: string, month: string) => state.costingByKey[keyOf(supplierId, month)],
+    getMatch: (state) => (supplierId: string, month: string) => state.matchByKey[keyOf(supplierId, month)],
     getReconcile: (state) => (supplierId: string, month: string) => state.reconcileByKey[keyOf(supplierId, month)],
     getWriteoff: (state) => (supplierId: string, month: string) => state.writeoffByKey[keyOf(supplierId, month)],
     getReimbursement: (state) => (supplierId: string, month: string) => state.reimbursementByKey[keyOf(supplierId, month)],
@@ -113,6 +150,13 @@ export const useSettlementFlowStore = defineStore('settlementFlow', {
     setCostingSnapshot(supplierId: string, month: string, lines: BillLine[], confirmed: Record<string, boolean>, excluded: Record<string, boolean>) {
       const k = keyOf(supplierId, month)
       this.costingByKey[k] = { lines: [...lines], confirmed: { ...confirmed }, excluded: { ...excluded }, createdAt: new Date().toISOString() }
+    },
+    setMatchSnapshot(supplierId: string, month: string, items: MatchRecord[]) {
+      const k = keyOf(supplierId, month)
+      this.matchByKey[k] = {
+        items: items.map(i => ({ ...i, candidates: i.candidates.map(c => ({ ...c })) })),
+        createdAt: new Date().toISOString()
+      }
     },
     setReconcileSnapshot(supplierId: string, month: string, items: ReconcileItem[]) {
       const k = keyOf(supplierId, month)

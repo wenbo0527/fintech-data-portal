@@ -11,6 +11,11 @@
       </a-form-item>
     </a-form>
 
+    <a-steps size="small" :current="phase === 'match' ? 0 : 1" style="margin-bottom: 12px">
+      <a-step title="匹配记录管理" description="上传账单后确认外数关联合同" />
+      <a-step title="实际对账" description="核对费用与减免并完成对账" />
+    </a-steps>
+
     <div class="toolbar">
       <a-space>
         <!-- PRD R30: 对账单模板下载（含外部单价字段） -->
@@ -22,11 +27,76 @@
         <!-- PRD R31: 映射记录下载 -->
         <a-button @click="downloadMappingRecord">下载历史映射记录</a-button>
         <a-button type="outline" @click="mappingVisible = true">匹配映射记录</a-button>
+        <a-button v-if="phase === 'reconcile'" type="outline" @click="backToMatch">重新匹配</a-button>
       </a-space>
     </div>
 
+    <!-- 第一步阶段一：上传账单后，逐条外数展示近 3 条候选合同，确认唯一单价与减免量 -->
+    <template v-if="phase === 'match'">
+      <a-alert type="info" style="margin-bottom: 12px">
+        已解析 {{ matchRecords.length }} 条外数。请为每条外数选择关联合同（最多展示近 3 条），确认唯一单价与费用减免量后进入实际对账。
+      </a-alert>
+      <a-table :data="matchRecords" :pagination="false" row-key="key" :scroll="{ x: 1200 }">
+        <template #columns>
+          <a-table-column title="外数产品" :width="180">
+            <template #cell="{ record }">
+              <div>{{ record.productName }}</div>
+              <div style="font-size: 12px; color: var(--color-text-3)">{{ record.productCode || '未识别编码' }}</div>
+            </template>
+          </a-table-column>
+          <a-table-column title="账单单价 / 减免" :width="160">
+            <template #cell="{ record }">
+              {{ formatPrice(record.billUnitPrice) }} / {{ record.billDiscount }}
+            </template>
+          </a-table-column>
+          <a-table-column title="候选合同（近 3 条）" :width="420">
+            <template #cell="{ record }">
+              <a-radio-group v-model="record.selectedContractId" size="small" @change="(v: any) => onCandidateChange(record, v)">
+                <a-radio v-for="c in record.candidates" :key="c.contractId" :value="c.contractId">
+                  <div class="candidate-line">
+                    <span>{{ c.contractName }}（{{ c.contractNo }}）</span>
+                    <a-tag v-if="!c.inEffect" color="red" size="small">已失效</a-tag>
+                  </div>
+                  <div class="candidate-meta">
+                    签约 {{ c.signDate || '—' }} · 单价 {{ formatPrice(c.unitPrice) }} · 可用减免量 {{ c.remainingFree }}
+                  </div>
+                </a-radio>
+                <a-radio value="">
+                  <div class="candidate-line">不关联合同（手工确认）</div>
+                  <div class="candidate-meta">单价与减免量取账单值，可手工调整</div>
+                </a-radio>
+                <template v-if="!record.candidates.length">
+                  <a-empty description="未找到关联合同，请手工确认单价与减免量" />
+                </template>
+              </a-radio-group>
+            </template>
+          </a-table-column>
+          <a-table-column title="确认单价" :width="140">
+            <template #cell="{ record }">
+              <a-input-number v-model="record.confirmedUnitPrice" :min="0" :precision="4" style="width: 120px" />
+            </template>
+          </a-table-column>
+          <a-table-column title="确认减免量" :width="140">
+            <template #cell="{ record }">
+              <a-input-number v-model="record.confirmedDiscount" :min="0" :precision="0" style="width: 120px" />
+            </template>
+          </a-table-column>
+          <a-table-column title="状态" :width="120">
+            <template #cell="{ record }">
+              <a-tag :color="selectedCandidateExpired(record) ? 'red' : 'green'">
+                {{ selectedCandidateExpired(record) ? '合同已失效' : '待确认' }}
+              </a-tag>
+            </template>
+          </a-table-column>
+        </template>
+      </a-table>
+      <div v-if="!embedded" style="text-align: right; margin-top: 12px">
+        <a-button type="primary" :disabled="!matchRecords.length" @click="confirmMatching">确认匹配并进入对账</a-button>
+      </div>
+    </template>
+
     <!-- PRD R32: 付款账目类型字段（从对账单自动读取，显示在工具栏下方） -->
-    <div v-if="callMethod" style="margin-bottom: 12px">
+    <div v-if="phase === 'reconcile' && callMethod" style="margin-bottom: 12px">
       <a-alert type="info" :message="`付款账目类型：${callMethod}（已从对账单自动读取）`" />
     </div>
 
@@ -69,7 +139,7 @@
       </a-table>
     </a-modal>
 
-    <a-table :data="rows" :pagination="false" row-key="recordKey">
+    <a-table v-if="phase === 'reconcile'" :data="rows" :pagination="false" row-key="recordKey" :scroll="{ x: 1600 }">
       <template #columns>
         <a-table-column title="上传产品名称" :width="220">
           <template #cell="{ record }">{{ record.productName }}</template>
@@ -88,6 +158,14 @@
         <a-table-column title="匹配外数产品" :width="240">
           <template #cell="{ record }">
             <a-select v-model="record.productCode" :options="productOptions" placeholder="选择外数产品" style="width: 220px" @change="(v:any)=>onProductSelect(record, v)" />
+          </template>
+        </a-table-column>
+        <a-table-column title="确认合同 / 单价 / 减免" :width="260">
+          <template #cell="{ record }">
+            <div>{{ record.matchedContractName || '手工确认（无关联合同）' }}</div>
+            <div style="font-size: 12px; color: var(--color-text-3)">
+              {{ formatPrice(record.confirmedUnitPrice ?? record.systemUnitPrice) }} / 减免 {{ record.confirmedDiscount ?? record.finalDiscount ?? 0 }}
+            </div>
           </template>
         </a-table-column>
         <a-table-column title="调用量(内部/外部)" :width="200">
@@ -115,7 +193,7 @@
       </template>
     </a-table>
 
-    <div v-if="!embedded" style="text-align: right; margin-top: 12px">
+    <div v-if="!embedded && phase === 'reconcile'" style="text-align: right; margin-top: 12px">
       <a-space>
         <a-button type="outline" :disabled="!rows.length" @click="saveOnly">保存对账</a-button>
         <a-button type="primary" :disabled="!rows.length" @click="enterWriteoff">进入核销</a-button>
@@ -129,17 +207,25 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import { useSettlementSupplier } from '../../composables/useSettlementSupplier'
 import { useSettlementFlowStore } from '../../stores/settlementFlow'
+import { useContractStore } from '../../stores/contract'
 import { getActivePricingMap } from '../../api/pricingArchive'
 import { getSupplierProductsMock } from '../../../external-data/mock/supplierProducts'
+import { buildExternalPriceEntries, isContractOfProduct } from '../../../external-data/mock/externalPriceList'
 import { useExternalDataStore } from '@/modules/external-data/stores'
 import { log } from '@/utils/logger'
 
+const emit = defineEmits<{ (e: 'phase-change', phase: 'match' | 'reconcile'): void }>()
 const flowStore = useSettlementFlowStore()
+const contractStore = useContractStore()
 const externalDataStore = useExternalDataStore()
-const { supplierOptions, loadSuppliers } = useSettlementSupplier()
+const { supplierOptions, loadSuppliers, getSupplierName } = useSettlementSupplier()
 
 const props = defineProps<{ supplierId?: string; month?: string; embedded?: boolean }>()
 const embedded = computed(() => props.embedded === true)
+// 第一步拆成两段：匹配记录管理 → 实际对账
+const phase = ref<'match' | 'reconcile'>('match')
+const matchRecords = ref<any[]>([])
+watch(phase, (v) => emit('phase-change', v), { immediate: true })
 const form = ref({ supplierId: props.supplierId || '', month: props.month || `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}` })
 const externalRows = ref<any[]>([])
 const rows = ref<any[]>([])
@@ -297,6 +383,8 @@ const onFileChange = async (files: any) => {
       }
       // 外部对账每条记录的付款账目类型必须明确且唯一
       await buildRows()
+      buildMatchRecords()
+      phase.value = 'match'
     }
     reader.readAsText(file as File)
   } catch (e) { Message.error('解析对账单失败') }
@@ -367,6 +455,169 @@ const buildRows = async () => {
   log('reconcile.buildRows', { supplierId: form.value.supplierId, month: form.value.month, count: rows.value.length })
 }
 
+/** 账单行按外数产品聚合：一条外数一条匹配记录，合同选择结果回填到该产品的所有账单行 */
+function findArchiveProduct(code: string, name: string) {
+  return (externalDataStore.products || []).find((p: any) =>
+    String(p?.productCode || p?.id) === code || String(p?.code) === code || String(p?.name) === name
+  ) as any | undefined
+}
+
+function contractRemainingFree(c: any): number {
+  return Math.max(0, Number(c?.totalFreeQuota || 0) - Number(c?.usedFreeQuota || 0))
+}
+
+/** 为每条外数取近 3 条关联合同的签约单价与可用减免量（价格口径同外数档案的价格清单） */
+function buildMatchRecords() {
+  const groups = new Map<string, any[]>()
+  externalRows.value.forEach((e: any, idx: number) => {
+    const code = String(e.productCode || e.product || e.code || '')
+    const key = code || String(e.productName || `ROW-${idx}`)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(e)
+  })
+
+  const sid = form.value.supplierId
+  const sidName = getSupplierName(sid)
+  const contracts = contractStore.list.filter((c: any) =>
+    (c.status === 'active' || c.status === 'completed' || c.status === 'expired') &&
+    (c.supplier === sid || c.supplier === sidName)
+  )
+
+  matchRecords.value = Array.from(groups.entries()).map(([key, list]) => {
+    const first = list[0] || {}
+    const archive = findArchiveProduct(key, String(first.productName || ''))
+    const productId = String(archive?.id || archive?.productCode || key)
+    const pricing = pricingMap.value[key] || pricingMap.value[String(archive?.productCode || '')]
+    const cooperationOrg = String(archive?.cooperationOrg || '')
+    const supplier = String(archive?.supplier || '')
+    const related = contracts.filter((c: any) => isContractOfProduct(c, productId, cooperationOrg, supplier))
+    const candidates = buildExternalPriceEntries({
+      productId,
+      productCode: key,
+      cooperationOrg,
+      supplier,
+      contracts: related,
+      pricing
+    }).slice(0, 3).map((p) => {
+      const c = related.find((item: any) => String(item.id) === p.contractId)
+      return {
+        contractId: p.contractId,
+        contractNo: p.contractNo,
+        contractName: p.contractName,
+        signDate: p.signDate,
+        validUntil: p.validUntil,
+        unitPrice: Number(p.unitPrice || 0),
+        billingType: p.billingType,
+        remainingFree: contractRemainingFree(c),
+        inEffect: p.inEffect
+      }
+    })
+    const billUnitPrice = Number(first.externalUnitPrice ?? first.unitPrice ?? 0)
+    const billDiscount = Number(first.discountCount ?? first.discount ?? 0)
+    const preferred = candidates.find(c => c.inEffect) || candidates[0]
+    return {
+      key,
+      productCode: key,
+      productName: String(first.productName || archive?.name || key),
+      billUnitPrice,
+      billDiscount,
+      usage: list.reduce((sum: number, e: any) => sum + Number(e.finalPaidCount || e.finalCount || e.usage || 0), 0),
+      candidates,
+      selectedContractId: preferred?.contractId || '',
+      confirmedUnitPrice: Number(preferred?.unitPrice ?? billUnitPrice ?? 0),
+      confirmedDiscount: billDiscount
+    }
+  })
+}
+
+function onCandidateChange(record: any, contractId: string) {
+  record.selectedContractId = contractId || ''
+  const candidate = record.candidates.find((c: any) => c.contractId === record.selectedContractId)
+  record.confirmedUnitPrice = Number(candidate?.unitPrice ?? record.billUnitPrice ?? 0)
+  record.confirmedDiscount = Number(record.billDiscount || 0)
+}
+
+function selectedCandidateExpired(record: any): boolean {
+  const candidate = record.candidates.find((c: any) => c.contractId === record.selectedContractId)
+  return Boolean(candidate && !candidate.inEffect)
+}
+
+/** 确认唯一单价/减免量，回填对账行并进入实际对账阶段 */
+function confirmMatching(): boolean {
+  if (!matchRecords.value.length) { Message.error('请先上传对账单'); return false }
+  const invalid = matchRecords.value.find((r: any) =>
+    r.confirmedUnitPrice === undefined || r.confirmedUnitPrice === null || Number(r.confirmedUnitPrice) < 0 ||
+    r.confirmedDiscount === undefined || r.confirmedDiscount === null || Number(r.confirmedDiscount) < 0
+  )
+  if (invalid) { Message.error(`请确认「${invalid.productName}」的单价与减免量`); return false }
+
+  const byCode = new Map(matchRecords.value.map((r: any) => [r.productCode, r]))
+  rows.value.forEach((row: any) => {
+    const rec = byCode.get(String(row.productCode)) as any
+    if (!rec) return
+    const candidate = rec.candidates.find((c: any) => c.contractId === rec.selectedContractId)
+    row.matchedContractId = rec.selectedContractId || ''
+    row.matchedContractNo = candidate?.contractNo || ''
+    row.matchedContractName = candidate?.contractName || ''
+    row.confirmedUnitPrice = Number(rec.confirmedUnitPrice)
+    row.confirmedDiscount = Number(rec.confirmedDiscount)
+    // 合同单价替换内部单价；最终费用以确认单价 × 账单付费量为对账基准，后续可继续编辑
+    row.systemUnitPrice = Number(rec.confirmedUnitPrice)
+    row.finalDiscount = Number(rec.confirmedDiscount)
+    row.finalAmount = Number((Number(row.externalUsage || 0) * Number(rec.confirmedUnitPrice)).toFixed(2))
+    row.matched = Boolean(rec.selectedContractId) || Boolean(pricingMap.value[row.productCode])
+  })
+
+  flowStore.setMatchSnapshot(form.value.supplierId, form.value.month, matchRecords.value.map((r: any) => ({ ...r })))
+  saveSnapshotInternal()
+  phase.value = 'reconcile'
+  Message.success('匹配已确认，请进行实际对账')
+  log('reconcile.confirmMatching', { supplierId: form.value.supplierId, month: form.value.month, count: matchRecords.value.length })
+  return true
+}
+
+function backToMatch() {
+  buildMatchRecords()
+  phase.value = 'match'
+}
+
+/** 从快照恢复已完成匹配的任务，避免返回上一步后丢失阶段与确认结果 */
+function restoreFromSnapshots() {
+  const match = flowStore.getMatch(form.value.supplierId, form.value.month)
+  const reconcile = flowStore.getReconcile(form.value.supplierId, form.value.month)
+  if (!match?.items?.length || !reconcile?.items?.length) return false
+  matchRecords.value = match.items.map(i => ({ ...i, candidates: i.candidates.map(c => ({ ...c })) }))
+  rows.value = reconcile.items.map((it, idx) => {
+    const unit = Number(it.confirmedUnitPrice ?? it.externalUnitPrice ?? 0)
+    const usage = unit > 0 ? Math.round(Number(it.externalAmount || 0) / unit) : 0
+    return {
+      recordKey: `${it.productCode}-${idx}`,
+      productCode: it.productCode,
+      productName: it.productName,
+      originalProductName: it.originalProductName || it.productName,
+      callMethod: it.callMethod,
+      matched: Boolean(it.matchedProductCode) || Boolean(pricingMap.value[it.productCode]),
+      matchedContractId: it.matchedContractId || '',
+      matchedContractNo: it.matchedContractNo || '',
+      matchedContractName: it.matchedContractName || '',
+      confirmedUnitPrice: it.confirmedUnitPrice,
+      confirmedDiscount: it.confirmedDiscount,
+      systemUsage: usage,
+      systemUnitPrice: unit,
+      systemAmount: it.systemAmount,
+      systemDiscount: Number(it.finalDiscount || 0),
+      externalUsage: usage,
+      externalUnitPrice: Number(it.externalUnitPrice ?? unit),
+      externalAmount: it.externalAmount,
+      finalDiscount: Number(it.finalDiscount || 0),
+      finalAmount: it.finalAmount
+    }
+  })
+  callMethod.value = extractCallMethod(rows.value)
+  phase.value = 'reconcile'
+  return true
+}
+
 const saveSnapshotInternal = () => {
   const items = rows.value.map((r: any) => {
     const matched = isExternalProductCode(String(r.productCode || ''))
@@ -376,6 +627,11 @@ const saveSnapshotInternal = () => {
       originalProductName: r.originalProductName || r.productName,
       matchedProductCode: matched ? String(r.productCode) : '',
       matchedProductName: matched ? (r.productName || '') : '',
+      matchedContractId: r.matchedContractId || '',
+      matchedContractNo: r.matchedContractNo || '',
+      matchedContractName: r.matchedContractName || '',
+      confirmedUnitPrice: r.confirmedUnitPrice,
+      confirmedDiscount: r.confirmedDiscount,
       systemAmount: r.systemAmount,
       externalAmount: r.externalAmount,
       externalUnitPrice: r.externalUnitPrice,
@@ -392,8 +648,12 @@ function isExternalProductCode(code: string): boolean {
   if (!code) return false
   return (externalDataStore.products || []).some((p: any) => String(p?.code || p?.id) === code)
 }
-const saveOnly = (): boolean => { saveSnapshotInternal(); Message.success('对账结果已保存'); return true }
+const saveOnly = (): boolean => {
+  if (phase.value !== 'reconcile') { Message.warning('请先确认匹配记录'); return false }
+  saveSnapshotInternal(); Message.success('对账结果已保存'); return true
+}
 const enterWriteoff = (): boolean => {
+  if (phase.value !== 'reconcile') { Message.warning('请先确认匹配记录'); return false }
   if (!rows.value.length) { Message.error('请先加载并填写对账数据'); return false }
   saveSnapshotInternal()
   flowStore.markReconcileCompleted(form.value.supplierId, form.value.month, true)
@@ -465,7 +725,9 @@ const mockUpload = async () => {
   // PRD R32: 自动读取付款账目类型
   callMethod.value = extractCallMethod(externalRows.value)
   await buildRows()
-  Message.success('已生成并载入模拟对账单，付款账目类型已自动读取')
+  buildMatchRecords()
+  phase.value = 'match'
+  Message.success('已生成并载入模拟对账单，请确认匹配记录')
   log('reconcile.mockUpload', { supplierId: form.value.supplierId, month: form.value.month, count: rows.value.length })
 }
 function onProductSelect(record: any, v: string) {
@@ -507,11 +769,16 @@ onMounted(async () => {
   if (!externalDataStore.products.length) {
     try { await externalDataStore.fetchProducts() } catch {}
   }
+  if (!contractStore.list.length) {
+    try { await contractStore.fetchContractList({ page: 1, pageSize: 100 }) } catch {}
+  }
   if (form.value.supplierId) {
     supplierProducts.value = await getSupplierProductsMock(form.value.supplierId)
     pricingMap.value = await getActivePricingMap(form.value.supplierId)
   }
-  if (props.supplierId && props.month) { await buildRows() }
+  if (props.supplierId && props.month) {
+    if (!restoreFromSnapshots()) await buildRows()
+  }
 })
 watch(() => props.supplierId, async (sid?: string) => {
   form.value.supplierId = sid || ''
@@ -519,17 +786,31 @@ watch(() => props.supplierId, async (sid?: string) => {
     supplierProducts.value = await getSupplierProductsMock(form.value.supplierId)
     pricingMap.value = await getActivePricingMap(form.value.supplierId)
   }
-  if (form.value.supplierId && form.value.month) await buildRows()
+  if (form.value.supplierId && form.value.month) {
+    await buildRows()
+    if (externalRows.value.length) { buildMatchRecords(); phase.value = 'match' }
+  }
 })
-watch(() => props.month, async (m?: string) => { form.value.month = m || `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}`; if (form.value.supplierId && form.value.month) await buildRows() })
+watch(() => props.month, async (m?: string) => {
+  form.value.month = m || `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}`
+  if (form.value.supplierId && form.value.month) {
+    await buildRows()
+    if (externalRows.value.length) { buildMatchRecords(); phase.value = 'match' }
+  }
+})
 
 defineExpose({
+  phase,
   save: saveOnly,
-  complete: enterWriteoff
+  complete: enterWriteoff,
+  confirmMatching,
+  backToMatch
 })
 </script>
 
 <style scoped>
 .reconcile-panel { width: 100%; }
 .toolbar { margin-bottom: 12px; display: flex; justify-content: flex-end; }
+.candidate-line { display: flex; align-items: center; gap: 6px; }
+.candidate-meta { font-size: 12px; color: var(--color-text-3); padding-left: 2px; }
 </style>

@@ -34,12 +34,14 @@
           <a-step title="确认核销" />
           <a-step title="待报销" />
         </a-steps>
-        <component :is="currentPanel" :supplierId="supplierId" :month="month" :embedded="true" ref="panelRef" />
+        <component :is="currentPanel" :supplierId="supplierId" :month="month" :embedded="true" ref="panelRef" @phase-change="onPhaseChange" />
         <div style="margin-top:12px; display:flex; justify-content:flex-end">
           <a-space>
             <a-button @click="prev" :disabled="currentIndex===0">上一步</a-button>
-            <a-button type="outline" @click="save">保存</a-button>
-            <a-button type="primary" @click="next" :disabled="currentIndex===3">下一步</a-button>
+            <a-button type="outline" @click="save" :disabled="currentIndex===0 && reconcilePhase==='match'">保存</a-button>
+            <a-button type="primary" @click="next" :disabled="currentIndex===3">
+              {{ currentIndex===0 && reconcilePhase==='match' ? '确认匹配并进入对账' : '下一步' }}
+            </a-button>
           </a-space>
         </div>
       </a-card>
@@ -78,6 +80,8 @@ const currentPanel = computed(() => {
   return ReconcilePanel
 })
 const panelRef = ref<any>()
+const reconcilePhase = ref<'match' | 'reconcile'>('match')
+const onPhaseChange = (v: unknown) => { reconcilePhase.value = v as 'match' | 'reconcile' }
 const isStepCompleted = computed(() => {
   const sid = supplierId.value
   const mon = month.value
@@ -121,6 +125,16 @@ const monthOptions = computed(() => buildMonthOptions())
 
 const next = async () => {
   try {
+    // 第一步拆成两段：先确认匹配记录（不推进主流程），确认后再走对账完成逻辑
+    if (currentIndex.value === 0 && reconcilePhase.value === 'match') {
+      if (!panelRef.value || typeof panelRef.value.confirmMatching !== 'function') {
+        Message.warning('请先上传对账单并确认匹配记录')
+        return
+      }
+      const matched = Boolean(await panelRef.value.confirmMatching())
+      if (!matched) Message.warning('请先确认每条外数的单价与减免量')
+      return
+    }
     let ok = false
     if (panelRef.value && typeof panelRef.value.complete === 'function') {
       ok = Boolean(await panelRef.value.complete())

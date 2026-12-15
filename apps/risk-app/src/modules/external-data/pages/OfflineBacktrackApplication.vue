@@ -41,6 +41,9 @@
                 {{ s.columns.length }} 列 · {{ s.rows.length.toLocaleString() }} 行
                 <span v-if="s.skipped"> · 跳过 {{ s.skipped }} 行</span>
               </div>
+              <div v-if="s.scene" class="sample-card-meta">
+                <span class="card-sub-label">场景</span>{{ s.scene }}
+              </div>
               <div class="sample-card-external">
                 <span class="card-sub-label">外数</span>
                 <a-tag v-for="n in s.externalData" :key="n" size="small" color="arcoblue" :title="n">
@@ -190,6 +193,15 @@
         <div v-if="draftExternalData.length" class="draft-summary">
           已选 {{ draftExternalData.length }} 个外数
         </div>
+        <div class="modal-field scene-field">
+          <div class="modal-label">场景</div>
+          <a-input
+            v-model="draftScene"
+            placeholder="如 贷前审批 / 反欺诈（选填）"
+            allow-clear
+            :max-length="50"
+          />
+        </div>
         </div>
       </transition>
 
@@ -211,14 +223,12 @@
           </div>
           <div class="draft-match-head">
             <span>字段</span>
-            <span>格式要求</span>
             <span>样本列</span>
           </div>
           <div v-for="d in draftDefs" :key="d.key" class="draft-match-row">
             <div class="draft-param-cell">
               <span class="draft-param">{{ d.label }}</span>
             </div>
-            <span class="draft-rule">{{ d.rule }}</span>
             <a-select
               v-model="draftBindings[d.key]"
               size="small"
@@ -305,6 +315,8 @@ interface SampleEntry {
   skipped?: number
   /** 该样本在添加时选择的外数与字段映射，样本之间彼此独立 */
   externalData: string[]
+  /** 选择外数时登记的业务场景（选填） */
+  scene?: string
   bindings: Record<string, string>
 }
 
@@ -351,6 +363,7 @@ interface DraftSample {
 }
 const draft = ref<DraftSample | null>(null)
 const draftExternalData = ref<string[]>([])
+const draftScene = ref('')
 const draftBindings = reactive<Record<string, string>>({ certNo: '', name: '', mobile: '', createTime: '' })
 
 const databaseOptions = computed(() => Array.from(new Set(sampleTables.value.map((t) => t.database))))
@@ -359,14 +372,13 @@ const pickerColumns = computed(() => (picker.table ? listHiveTableColumns(picker
 interface MatchFieldDef {
   key: string
   label: string
-  rule: string
   match: RegExp[]
 }
 const PARAM_DEFS: MatchFieldDef[] = [
-  { key: 'certNo', label: '身份证号', rule: 'SM4 加密 · 18 位（末位允许 X）', match: [/^cert_?no$/i, /^id_?no$/i, /^id_?card$/i, /身份证/] },
-  { key: 'name', label: '姓名', rule: 'SM4 加密 · 中文（含·）或英文名', match: [/^cust_name$/i, /^name$/i, /^user_?name$/i, /姓名/] },
-  { key: 'mobile', label: '手机号', rule: 'SM4 加密 · 1[3-9] 开头 11 位数字', match: [/^mobile$/i, /(^|_)phone($|_)/i, /^phone$/i, /手机/] },
-  { key: 'createTime', label: '回溯时间', rule: '明文日期 · yyyy-MM-dd，可带时分秒', match: [/^create_?time$/i, /^create_?date$/i, /^sample_?date$/i, /^dt$/i, /回溯时间/, /创建时间/] },
+  { key: 'certNo', label: '身份证号', match: [/^cert_?no$/i, /^id_?no$/i, /^id_?card$/i, /身份证/] },
+  { key: 'name', label: '姓名', match: [/^cust_name$/i, /^name$/i, /^user_?name$/i, /姓名/] },
+  { key: 'mobile', label: '手机号', match: [/^mobile$/i, /(^|_)phone($|_)/i, /^phone$/i, /手机/] },
+  { key: 'createTime', label: '回溯时间', match: [/^create_?time$/i, /^create_?date$/i, /^sample_?date$/i, /^dt$/i, /回溯时间/, /创建时间/] },
 ]
 
 /** 固定校验字段，不支持新增字段 */
@@ -392,6 +404,7 @@ const resetSampleModal = () => {
   pendingCsv.value = null
   uploadKey.value += 1
   draftExternalData.value = []
+  draftScene.value = ''
   resetDraftData()
   csvParseSeq += 1
   draftStep.value = 0
@@ -423,6 +436,7 @@ const openSampleModal = (sample?: SampleEntry) => {
       skipped: sample.skipped,
     }
     draftExternalData.value = [...sample.externalData]
+    draftScene.value = sample.scene || ''
     for (const d of draftDefs.value) {
       draftBindings[d.key] = sample.bindings[d.key] || ''
     }
@@ -722,6 +736,7 @@ const confirmSampleModal = async () => {
     rows: current.rows,
     skipped: current.skipped,
     externalData: [...draftExternalData.value],
+    scene: draftScene.value.trim(),
     bindings: Object.fromEntries(draftDefs.value.map((d) => [d.key, draftBindings[d.key]])),
   }
   if (editing) {
@@ -796,6 +811,7 @@ const submitApplication = async () => {
         columns: s.columns.length,
         skipped: s.skipped,
         externalData: s.externalData,
+        scene: s.scene,
         bindings: s.bindings,
         checks: [],
       })),
@@ -1049,6 +1065,10 @@ onMounted(() => {
   margin-bottom: 10px;
 }
 
+.scene-field {
+  margin-top: 12px;
+}
+
 .draft-summary {
   margin-top: 10px;
   padding: 6px 8px;
@@ -1137,7 +1157,7 @@ onMounted(() => {
 .draft-match-head,
 .draft-match-row {
   display: grid;
-  grid-template-columns: 118px 190px minmax(130px, 1fr);
+  grid-template-columns: 118px minmax(130px, 1fr);
   align-items: center;
   gap: 10px;
 }
@@ -1167,12 +1187,6 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.draft-rule {
-  font-size: 12px;
-  color: var(--color-text-3);
-  line-height: 1.4;
 }
 
 .draft-tip {

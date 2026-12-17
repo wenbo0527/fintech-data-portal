@@ -53,9 +53,21 @@
         </a-card>
       </a-grid-item>
     </a-grid>
-    <a-grid :cols="statusCards.length" :col-gap="12" :row-gap="12" class="section-grid">
-      <a-grid-item v-for="card in statusCards" :key="card.status">
+    <div class="section-title">档案状态</div>
+    <a-grid :cols="archiveStatusCards.length" :col-gap="12" :row-gap="12" class="section-grid">
+      <a-grid-item v-for="card in archiveStatusCards" :key="card.status">
         <a-card hoverable :class="['metric-card', `metric-card--${card.status}`]" @click="goArchive(card.status)">
+          <div class="metric-title">{{ card.label }}</div>
+          <div class="metric-value">{{ card.count }}</div>
+          <div class="metric-sub">点击查看对应档案</div>
+        </a-card>
+      </a-grid-item>
+    </a-grid>
+
+    <div class="section-title">外数状态</div>
+    <a-grid :cols="externalStatusCards.length" :col-gap="12" :row-gap="12" class="section-grid">
+      <a-grid-item v-for="card in externalStatusCards" :key="card.status">
+        <a-card hoverable :class="['metric-card']" @click="goArchive(undefined, card.status)">
           <div class="metric-title">{{ card.label }}</div>
           <div class="metric-value">{{ card.count }}</div>
           <div class="metric-sub">点击查看对应档案</div>
@@ -99,21 +111,33 @@ import { Message } from '@arco-design/web-vue'
 import { useExternalDataStore } from '@/modules/external-data/stores'
 import { useRouter } from 'vue-router'
 import BudgetBurndownTabs from '@/components/modals/BudgetBurndownTabs.vue'
-import { ARCHIVE_STATUS_META, ARCHIVE_STATUS_OPTIONS, progressStatusMeta, type ArchiveStatus } from '../mock/archiveProducts'
+import {
+  ARCHIVE_STATUS_META, ARCHIVE_STATUS_OPTIONS,
+  EXTERNAL_STATUS_META, EXTERNAL_STATUS_OPTIONS,
+  progressStatusMeta,
+  type ArchiveStatus, type ExternalStatus,
+} from '../mock/archiveProducts'
 const store = useExternalDataStore()
 const router = useRouter()
 
 /**
- * 状态计数卡：直接按档案主数据的 status 字段分档，枚举、展示名与详情页共用 ARCHIVE_STATUS_META。
- * 改造前这里手写 4 张卡 + 一层 active/inactive 别名映射，导致「待完善技术档案」这一档
- * 既没有卡片也不在计数里，与列表页的六状态口径不一致。
+ * 档案状态计数卡：按 archiveStatus 分档，枚举、展示名与列表/详情共用 ARCHIVE_STATUS_META。
  */
-const statusCards = computed(() => {
+const archiveStatusCards = computed(() => {
   const list = Array.isArray(store.products) ? store.products : []
   return ARCHIVE_STATUS_OPTIONS.filter((o) => o.value !== 'all').map((o) => ({
     status: o.value as ArchiveStatus,
     label: ARCHIVE_STATUS_META[o.value as ArchiveStatus].label,
-    count: list.filter((p: any) => p.status === o.value).length,
+    count: list.filter((p: any) => p.archiveStatus === o.value).length,
+  }))
+})
+/** 外数状态计数卡：按 externalStatus 分档，与档案状态是两个独立维度。 */
+const externalStatusCards = computed(() => {
+  const list = Array.isArray(store.products) ? store.products : []
+  return EXTERNAL_STATUS_OPTIONS.filter((o) => o.value !== 'all').map((o) => ({
+    status: o.value as ExternalStatus,
+    label: EXTERNAL_STATUS_META[o.value as ExternalStatus].label,
+    count: list.filter((p: any) => p.externalStatus === o.value).length,
   }))
 })
 const burndownChartData = computed(() => store.burndown || [])
@@ -123,7 +147,12 @@ const tasksLoading = computed(() => store.tasksLoading)
 
 const load = async () => { try { await store.fetchProducts(); await store.fetchBurndown({ range: 'month' }); await store.fetchTasks(); Message.success('已加载生命周期数据') } catch { Message.error('加载失败') } }
 onMounted(load)
-const goArchive = (status: string) => { router.push({ path: '/variable-hub/external-data/archive', query: { status } }) }
+const goArchive = (status?: string, externalStatus?: string) => {
+  const query: Record<string, string> = {}
+  if (status) query.status = status
+  if (externalStatus) query.externalStatus = externalStatus
+  router.push({ path: '/variable-hub/external-data/archive', query })
+}
 const goNav = (path: string) => { router.push(path) }
 const onGranularityChange = async (g: 'month' | 'quarter') => { await store.fetchBurndown({ range: g }) }
 /** 待办任务状态：展示名与色取 PROGRESS_STATUS_META，与档案详情页生命周期页签同一字典 */
@@ -140,6 +169,7 @@ const taskStatusColor = (s?: string) => progressStatusMeta(s)?.color || 'gray'
 .header-info h2 { margin: 0 0 4px; }
 .page-description { color: var(--color-text-2); }
 .section-grid { margin-top: 12px; }
+.section-title { margin-top: 16px; font-weight: 600; color: var(--color-text-1); }
 .nav-grid { margin-top: 12px; }
 .nav-card { cursor: pointer; border: none; }
 .nav-title { font-weight: 600; margin-bottom: 4px; }

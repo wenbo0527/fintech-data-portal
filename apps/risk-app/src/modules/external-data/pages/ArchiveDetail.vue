@@ -10,7 +10,7 @@
           <div class="title-wrapper">
             <h1 class="title">{{ header.name }}</h1>
           </div>
-          <!-- 顶部只保留：接口编号、产品分类、数源种类/分类、合作机构、供应商、当前状态、数据管理人、描述、单价 -->
+          <!-- 顶部只保留：接口编号、产品分类、数源种类/分类、合作机构、供应商、两个状态、数据管理人、描述、单价 -->
           <a-descriptions :column="{ xs: 1, sm: 2, md: 3, lg: 4 }" class="header-info" :label-style="{ 'color': 'var(--color-text-3)' }" :value-style="{ 'font-weight': 500 }">
             <a-descriptions-item label="接口编号">{{ header.interfaceNo || '待补充' }}</a-descriptions-item>
             <a-descriptions-item label="产品分类">{{ header.productCategory || '—' }}</a-descriptions-item>
@@ -18,7 +18,8 @@
             <a-descriptions-item label="数源分类">{{ header.dataCategory || '—' }}</a-descriptions-item>
             <a-descriptions-item label="合作机构">{{ header.cooperationOrg || '—' }}</a-descriptions-item>
             <a-descriptions-item label="供应商"><a-tag size="small" bordered>{{ header.supplier || '—' }}</a-tag></a-descriptions-item>
-            <a-descriptions-item label="当前状态"><a-tag :color="statusColor(header.status)" size="small">{{ statusLabel(header.status) }}</a-tag></a-descriptions-item>
+            <a-descriptions-item label="外数状态"><a-tag :color="externalStatusColor(header.externalStatus)" size="small">{{ externalStatusLabel(header.externalStatus) }}</a-tag></a-descriptions-item>
+            <a-descriptions-item label="档案状态"><a-tag :color="archiveStatusColor(header.archiveStatus)" size="small">{{ archiveStatusLabel(header.archiveStatus) }}</a-tag></a-descriptions-item>
             <a-descriptions-item label="数据管理人">{{ header.dataManager || '待补充' }}</a-descriptions-item>
             <a-descriptions-item label="单价">{{ header.price ? `${header.price}元/次` : '—' }}</a-descriptions-item>
             <a-descriptions-item label="描述" :span="4"><span class="description-text">{{ header.description || '—' }}</span></a-descriptions-item>
@@ -330,9 +331,17 @@
               </a-form-item>
             </a-col>
             <a-col :span="8">
+              <!-- 外数状态：接口接入/上线/下线，作为独立字段人工维护 -->
+              <a-form-item field="externalStatus" label="外数状态">
+                <a-select v-model="editForm.externalStatus" placeholder="请选择外数状态">
+                  <a-option v-for="s in externalStatusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
               <!-- R129：档案状态由业务事件写入，普通编辑不得改状态，这里只读展示当前值 -->
-              <a-form-item field="status" label="当前状态">
-                <a-tag :color="statusColor(editForm.status)" size="large">{{ statusLabel(editForm.status) }}</a-tag>
+              <a-form-item field="archiveStatus" label="档案状态">
+                <a-tag :color="archiveStatusColor(editForm.archiveStatus)" size="large">{{ archiveStatusLabel(editForm.archiveStatus) }}</a-tag>
                 <div style="margin-top: 4px; font-size: 12px; color: var(--color-text-3);">状态由业务事件驱动，不可人工修改</div>
               </a-form-item>
             </a-col>
@@ -640,6 +649,7 @@ import { hashUnit } from '../mock/stableHash'
 import { buildExternalPriceEntries, getActivePriceKey, isContractOfProduct, setActivePriceKey, type ExternalPriceItem } from '../mock/externalPriceList'
 import {
   ARCHIVE_STATUS_META,
+  EXTERNAL_STATUS_META, EXTERNAL_STATUS_OPTIONS,
   PRODUCT_CATEGORY_LABEL,
   EXTERNAL_DATA_TYPES,
   DATA_SOURCE_TYPES, dataSourceCategoriesOf,
@@ -649,6 +659,7 @@ import {
   resolveOutputParams,
   type ArchiveProduct,
   type ArchiveStatus,
+  type ExternalStatus,
   type ExternalDataType,
   type InterfaceParam,
 } from '../mock/archiveProducts'
@@ -693,8 +704,10 @@ const initialEditUnitPrice = ref<number | undefined>(undefined)
 
 const editForm = ref({
   name: '', cooperationOrg: '', supplier: '',
-  /** R129：只读展示，不随普通编辑提交 */
-  status: 'importing' as ArchiveStatus,
+  /** 外数状态：可人工维护 */
+  externalStatus: 'importing' as ExternalStatus,
+  /** R129：档案状态只读展示，不随普通编辑提交 */
+  archiveStatus: 'importing' as ArchiveStatus,
   /** 调用方式：与列表页编辑抽屉同口径，决定是否有落库环节 */
   externalDataType: '' as ExternalDataType | '',
   dataManager: '', interfaceNo: '',
@@ -776,8 +789,9 @@ const openEdit = (mode: EditMode) => {
   editForm.value.name = base.name || ''
   editForm.value.cooperationOrg = base.cooperationOrg || ''
   editForm.value.supplier = base.supplier || ''
-  // R129：状态只读回填，不作为可改字段
-  editForm.value.status = base.status
+  // 外数状态可人工维护；档案状态只读回填（R129）
+  editForm.value.externalStatus = base.externalStatus || 'importing'
+  editForm.value.archiveStatus = base.archiveStatus
   editForm.value.externalDataType = base.externalDataType || ''
   editForm.value.dataManager = base.dataManager || ''
   editForm.value.interfaceNo = base.interfaceNo || ''
@@ -874,10 +888,14 @@ const goLedgerRegister = () => {
 
 /** 档案上线后的下一环：到任务管理为该外数建常态性评估 */
 const goTaskCenter = () => { router.push('/tasks/evaluation/create') }
-/** 展示名/颜色统一取自 ARCHIVE_STATUS_META，改造前本页漏了 pending_tech_profile 分支导致徒标显示「—」 */
-const statusMeta = (s?: string) => ARCHIVE_STATUS_META[s as ArchiveStatus]
-const statusLabel = (s?: string) => statusMeta(s)?.label || s || '—'
-const statusColor = (s?: string) => statusMeta(s)?.color || 'gray'
+/** 展示名/颜色统一取自各状态字典，改造前本页漏了 pending_tech_profile 分支导致徽标显示「—」 */
+const archiveStatusMeta = (s?: string) => ARCHIVE_STATUS_META[s as ArchiveStatus]
+const archiveStatusLabel = (s?: string) => archiveStatusMeta(s)?.label || s || '—'
+const archiveStatusColor = (s?: string) => archiveStatusMeta(s)?.color || 'gray'
+const externalStatusMeta = (s?: string) => EXTERNAL_STATUS_META[s as ExternalStatus]
+const externalStatusLabel = (s?: string) => externalStatusMeta(s)?.label || s || '—'
+const externalStatusColor = (s?: string) => externalStatusMeta(s)?.color || 'gray'
+const externalStatusOptions = EXTERNAL_STATUS_OPTIONS.filter(o => o.value !== 'all').map(o => ({ value: o.value as string, label: o.label }))
 /** 在线实时调用：无落库环节 */
 const isRealtime = computed(() => header.value.externalDataType === '在线实时调用')
 /** 批量/回溯型：有落库环节 */
@@ -1217,8 +1235,8 @@ const buildHeaderCore = (base: ArchiveProduct, tech: ReturnType<typeof techProfi
   productCategory: PRODUCT_CATEGORY_LABEL[base.productCategory || ''] || '—',
   dataType: base.dataType || '',
   dataCategory: base.dataCategory || '',
-  status: base.status,
-  interfaceStatus: base.interfaceStatus,
+  archiveStatus: base.archiveStatus,
+  externalStatus: base.externalStatus,
   interfaceNo: base.interfaceNo || '',
   archiveOwner: base.archiveOwner || '',
   dataManager: base.dataManager || '',
@@ -1430,6 +1448,9 @@ const saveEdit = async () => {
         payload.unitPriceSource = 'manual'
       }
       await store.saveProduct(payload, '详情页编辑基本信息')
+      if (base.externalStatus !== editForm.value.externalStatus) {
+        await store.transitionExternalStatus(id, editForm.value.externalStatus, '详情页编辑基本信息时变更外数状态')
+      }
       editVisible.value = false
       Message.success('基本信息已保存')
       await loadDetail()

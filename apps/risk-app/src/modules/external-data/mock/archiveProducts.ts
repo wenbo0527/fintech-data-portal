@@ -24,7 +24,11 @@
 import { externalDataFieldsMap } from './supplierProducts'
 import { isMappingConfigured } from './mappingConfiguredFlags'
 
-/** 档案六大业务状态 + 「全部」聚合标签 */
+/**
+ * 档案状态（ArchiveStatus）—— 描述「档案自身」的业务/生命周期状态。
+ * 由技术档案齐备度推导与业务事件（评估、归档）写入，人工编辑不可直接改。
+ * + 「全部」聚合标签用于筛选。
+ */
 export type ArchiveStatus =
   | 'importing'
   | 'pending_tech_profile'
@@ -33,13 +37,11 @@ export type ArchiveStatus =
   | 'archived'
 
 /**
- * 状态展示名与标签色 —— 列表徽标、详情头部、生命周期计数共用同一份，
+ * 档案状态展示名与标签色 —— 列表徽标、详情头部、生命周期计数共用同一份，
  * 改造前三处各写了一份 statusLabel，导致详情页「待完善技术档案」显示为「—」。
  *
  * color 必须是 Arco Tag 的合法预设色名（见 @arco-design/web-vue TagProps.color：
  * red/orangered/orange/gold/lime/green/cyan/blue/arcoblue/purple/pinkpurple/magenta/gray）。
- * 改造前各页面写的是 `<a-tag :status="...">`，而 Tag 根本没有 status 这个 prop，
- * 属性被当成无效 DOM attribute 丢弃，所以状态色一直没生效。
  */
 export const ARCHIVE_STATUS_META: Record<ArchiveStatus, { label: string; color: string }> = {
   importing: { label: '引入中', color: 'orangered' },
@@ -69,16 +71,24 @@ export const ARCHIVE_STATUS_OPTIONS: { value: ArchiveStatus | 'all'; label: stri
 ]
 
 /**
- * 接口状态 —— 与档案六大业务状态是**两个独立字段**（需求文档 R37 / R131），不得混用或联动覆盖。
- * 典型不一致场景：接口已接通但技术档案未配齐 → interfaceStatus='online' 而 status='pending_tech_profile'。
+ * 外数状态（ExternalStatus）—— 描述「外数接口本身」的接入/上线/下线状况，
+ * 与档案状态（ArchiveStatus）是两个独立字段（需求文档 R37 / R131），不得混用或联动覆盖。
+ * 典型不一致场景：接口已接通但技术档案未配齐 → externalStatus='online' 而 archiveStatus='pending_tech_profile'。
  */
-export const INTERFACE_STATUSES = ['importing', 'online', 'offline'] as const
-export type InterfaceStatus = (typeof INTERFACE_STATUSES)[number]
-export const INTERFACE_STATUS_LABEL: Record<InterfaceStatus, string> = {
-  importing: '接入中',
-  online: '已上线',
-  offline: '已下线',
+export const EXTERNAL_STATUSES = ['importing', 'online', 'offline'] as const
+export type ExternalStatus = (typeof EXTERNAL_STATUSES)[number]
+export const EXTERNAL_STATUS_META: Record<ExternalStatus, { label: string; color: string }> = {
+  importing: { label: '接入中', color: 'orange' },
+  online: { label: '已上线', color: 'green' },
+  offline: { label: '已下线', color: 'gray' },
 }
+/** 快速筛选条与外数状态下拉共用的四档（含「全部」聚合） */
+export const EXTERNAL_STATUS_OPTIONS: { value: ExternalStatus | 'all'; label: string }[] = [
+  { value: 'all', label: '全部' },
+  { value: 'importing', label: EXTERNAL_STATUS_META.importing.label },
+  { value: 'online', label: EXTERNAL_STATUS_META.online.label },
+  { value: 'offline', label: EXTERNAL_STATUS_META.offline.label },
+]
 
 /** 产品分类展示名（种子内存枚举码，详情页按此取中文） */
 export const PRODUCT_CATEGORY_LABEL: Record<string, string> = {
@@ -194,7 +204,7 @@ export function isPersistedType(t?: ExternalDataType | string): boolean {
 /** 计费方式（供预算/对账沿用，取值集合不随改造变化） */
 export const BILLING_MODES = ['per_call', 'per_field', 'package'] as const
 
-/** 状态变更留痕条目 */
+/** 档案状态变更留痕条目（外数状态独立，不在此留痕） */
 export interface StatusChangeEntry {
   from?: ArchiveStatus
   to: ArchiveStatus
@@ -220,10 +230,10 @@ export interface ArchiveProduct {
   cooperationOrg: string
   /** 供应商＝实际供数或代理接入的厂商（原「渠道」轴的场景方已并入此字段） */
   supplier: string
-  /** 六大业务状态 */
-  status: ArchiveStatus
-  /** 接口状态（独立字段，见 INTERFACE_STATUSES 说明） */
-  interfaceStatus: InterfaceStatus
+  /** 档案状态（业务/生命周期状态，由业务事件写入，人工编辑不可改） */
+  archiveStatus: ArchiveStatus
+  /** 外数状态（接口接入/上线/下线的独立状态，见 EXTERNAL_STATUSES 说明） */
+  externalStatus: ExternalStatus
   /** 接入时间 */
   createdAt: string
   /** 实际上线时间（已上线后写入） */
@@ -284,8 +294,8 @@ export interface ArchiveProduct {
   migrationBatch?: string
   migrated: boolean
   /**
-   * 状态变更留痕（需求文档 R129：状态由业务事件写入，必须可追溯）
-   * 由 upsertArchiveProduct 在 status 发生变化时自动追加，调用方不得直接改写。
+   * 档案状态变更留痕（需求文档 R129：状态由业务事件写入，必须可追溯）
+   * 由 upsertArchiveProduct 在 archiveStatus 发生变化时自动追加，调用方不得直接改写。
    */
   statusHistory?: StatusChangeEntry[]
   frameworkAgreements: any[]
@@ -325,8 +335,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // ── 引入中：先签协议后引入，接口号与落库表名待补充（需求文档 R07 空白卡片）──
   {
     id: 'XUEXIN_ID_VERIFY', productCode: 'XUEXIN_ID_VERIFY', code: 'ED-001', name: '学籍身份核验',
-    cooperationOrg: '其他', supplier: '学信网', status: 'importing',
-    interfaceStatus: 'importing',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'importing',
+    externalStatus: 'importing',
     createdAt: '2026-10-12T09:30:00.000Z', usageScene: '贷前评分', billingMode: 'per_call',
     billingCycle: 'month', currency: 'CNY', effectiveDate: '2026-11-01T00:00:00.000Z', expireDate: '2027-10-31T00:00:00.000Z',
     tags: ['外数', '风控', '引入中待补充'], monitorStatus: '—',
@@ -336,8 +346,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'XUEXIN_DEGREE_VERIFY', productCode: 'XUEXIN_DEGREE_VERIFY', code: 'ED-002', name: '学历认证查询',
-    cooperationOrg: '其他', supplier: '学信网', status: 'importing',
-    interfaceStatus: 'importing',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'importing',
+    externalStatus: 'importing',
     createdAt: '2026-10-18T14:00:00.000Z', usageScene: '贷前评分', billingMode: 'per_call',
     billingCycle: 'month', currency: 'CNY', effectiveDate: '2026-11-01T00:00:00.000Z', expireDate: '2027-10-31T00:00:00.000Z',
     tags: ['外数', '风控'], monitorStatus: '—', interfaceName: '学历认证实时查询接口',
@@ -349,8 +359,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // ── 待完善技术档案：离线/回溯型且未配置落库字段映射 ──
   {
     id: 'XUEXIN_BATCH_DEGREE', productCode: 'XUEXIN_BATCH_DEGREE', code: 'ED-015', name: '学历批量认证',
-    cooperationOrg: '其他', supplier: '学信网', status: 'pending_tech_profile',
-    interfaceStatus: 'online',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'pending_tech_profile',
+    externalStatus: 'online',
     createdAt: '2026-08-05T10:00:00.000Z', usageScene: '贷前评分', billingMode: 'per_call', unitPrice: 2,
     billingCycle: 'month', currency: 'CNY', effectiveDate: '2026-08-01T00:00:00.000Z', expireDate: '2027-07-31T00:00:00.000Z',
     tags: ['外数', '风控', '批量'], monitorStatus: '—', interfaceNo: 'IF-0015', evaluationScore: 71,
@@ -361,8 +371,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'PD_DEVICE_RISK', productCode: 'PD_DEVICE_RISK', code: 'ED-019', name: '设备风险识别',
-    cooperationOrg: '朴道', supplier: '字节', status: 'pending_tech_profile',
-    interfaceStatus: 'online',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'pending_tech_profile',
+    externalStatus: 'online',
     createdAt: '2026-07-20T10:00:00.000Z', usageScene: '贷中监控', billingMode: 'package',
     billingCycle: 'month', currency: 'CNY', effectiveDate: '2026-07-01T00:00:00.000Z', expireDate: '2027-06-30T00:00:00.000Z',
     tags: ['外数', '特殊'], monitorStatus: '—', interfaceNo: 'IF-0019', evaluationScore: 88,
@@ -374,8 +384,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // ── 待评估：已引入接口但无落库表 ──
   {
     id: 'PD_TRAFFIC_ANALYSIS', productCode: 'PD_TRAFFIC_ANALYSIS', code: 'ED-017', name: '流量行为分析',
-    cooperationOrg: '朴道', supplier: '字节', status: 'pending_evaluation',
-    interfaceStatus: 'importing',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'pending_evaluation',
+    externalStatus: 'importing',
     createdAt: '2026-09-02T11:00:00.000Z', usageScene: '贷中监控', billingMode: 'per_call', unitPrice: 5,
     billingCycle: 'month', currency: 'CNY', effectiveDate: '2026-09-01T00:00:00.000Z', expireDate: '2027-08-31T00:00:00.000Z',
     tags: ['外数', '风控'], monitorStatus: '—', interfaceNo: 'IF-0017',
@@ -385,8 +395,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'XUEXIN_SPECIAL_AUDIT', productCode: 'XUEXIN_SPECIAL_AUDIT', code: 'ED-020', name: '特殊教育审核',
-    cooperationOrg: '其他', supplier: '学信网', status: 'pending_evaluation',
-    interfaceStatus: 'importing',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'pending_evaluation',
+    externalStatus: 'importing',
     createdAt: '2026-06-15T09:00:00.000Z', usageScene: '贷前评分', billingMode: 'package',
     billingCycle: 'month', currency: 'CNY', effectiveDate: '2026-06-01T00:00:00.000Z', expireDate: '2027-05-31T00:00:00.000Z',
     tags: ['外数', '特殊'], monitorStatus: '—', interfaceNo: 'IF-0020',
@@ -397,8 +407,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // ── 已归档：合作到期下线 ──
   {
     id: 'PD_DEVICE_CLUSTER', productCode: 'PD_DEVICE_CLUSTER', code: 'ED-018', name: '设备聚类分析',
-    cooperationOrg: '朴道', supplier: '字节', status: 'archived',
-    interfaceStatus: 'offline',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'archived',
+    externalStatus: 'offline',
     createdAt: '2025-11-08T09:00:00.000Z', onlineTime: '2025-12-01T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 6, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2025-11-01T00:00:00.000Z', expireDate: '2026-10-31T00:00:00.000Z',
@@ -412,8 +422,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // ── 已上线：接口与落库配置齐备 ──
   {
     id: 'XUEXIN_STATUS_CHECK', productCode: 'XUEXIN_STATUS_CHECK', code: 'ED-003', name: '在学状态核验',
-    cooperationOrg: '其他', supplier: '学信网', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-03-10T09:00:00.000Z', onlineTime: '2026-04-01T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 3, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-03-01T00:00:00.000Z', expireDate: '2027-02-28T00:00:00.000Z',
@@ -425,8 +435,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'XUEXIN_ENROLL_VERIFY', productCode: 'XUEXIN_ENROLL_VERIFY', code: 'ED-004', name: '入学信息核验',
-    cooperationOrg: '其他', supplier: '学信网', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-02-18T09:00:00.000Z', onlineTime: '2026-03-05T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 4, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-02-01T00:00:00.000Z', expireDate: '2027-01-31T00:00:00.000Z',
@@ -438,8 +448,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'BH_CREDIT_SCORE', productCode: 'BH_CREDIT_SCORE', code: 'ED-005', name: '百行信用评分',
-    cooperationOrg: '百行', supplier: '京东', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '百行', supplier: '京东', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-01-09T09:00:00.000Z', onlineTime: '2026-02-01T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 8, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-01-01T00:00:00.000Z', expireDate: '2026-12-31T00:00:00.000Z',
@@ -451,8 +461,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'BH_ID_VALIDATION', productCode: 'BH_ID_VALIDATION', code: 'ED-006', name: '身份有效性核验',
-    cooperationOrg: '百行', supplier: '京东', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '百行', supplier: '京东', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-01-22T09:00:00.000Z', onlineTime: '2026-02-10T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 1, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-01-01T00:00:00.000Z', expireDate: '2026-12-31T00:00:00.000Z',
@@ -464,8 +474,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'BH_PHONE_RISK', productCode: 'BH_PHONE_RISK', code: 'ED-007', name: '手机号风险评估',
-    cooperationOrg: '百行', supplier: '京东', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '百行', supplier: '京东', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-04-14T09:00:00.000Z', onlineTime: '2026-05-06T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 2, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-04-01T00:00:00.000Z', expireDate: '2027-03-31T00:00:00.000Z',
@@ -477,8 +487,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'BH_BLACKLIST_CHECK', productCode: 'BH_BLACKLIST_CHECK', code: 'ED-008', name: '黑名单查询',
-    cooperationOrg: '百行', supplier: '京东', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '百行', supplier: '京东', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-02-26T09:00:00.000Z', onlineTime: '2026-03-12T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 1, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-02-01T00:00:00.000Z', expireDate: '2027-01-31T00:00:00.000Z',
@@ -491,8 +501,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'PD_LOCATION_RISK', productCode: 'PD_LOCATION_RISK', code: 'ED-009', name: '位置风险评估',
-    cooperationOrg: '朴道', supplier: '字节', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-03-25T09:00:00.000Z', onlineTime: '2026-04-15T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 7, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-03-01T00:00:00.000Z', expireDate: '2027-02-28T00:00:00.000Z',
@@ -505,8 +515,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'PD_DEVICE_FINGERPRINT', productCode: 'PD_DEVICE_FINGERPRINT', code: 'ED-010', name: '设备指纹分析',
-    cooperationOrg: '朴道', supplier: '字节', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-05-11T09:00:00.000Z', onlineTime: '2026-06-01T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 5, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-05-01T00:00:00.000Z', expireDate: '2027-04-30T00:00:00.000Z',
@@ -518,8 +528,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'PD_IP_RISK', productCode: 'PD_IP_RISK', code: 'ED-011', name: 'IP风险识别',
-    cooperationOrg: '朴道', supplier: '字节', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-06-08T09:00:00.000Z', onlineTime: '2026-06-26T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 3, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-06-01T00:00:00.000Z', expireDate: '2027-05-31T00:00:00.000Z',
@@ -532,8 +542,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'PD_BEHAVIOR_RISK', productCode: 'PD_BEHAVIOR_RISK', code: 'ED-012', name: '行为风险分析',
-    cooperationOrg: '朴道', supplier: '字节', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '朴道', supplier: '字节', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-07-03T09:00:00.000Z', onlineTime: '2026-07-28T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 9, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-07-01T00:00:00.000Z', expireDate: '2027-06-30T00:00:00.000Z',
@@ -545,8 +555,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'BH_CREDIT_QUERY', productCode: 'BH_CREDIT_QUERY', code: 'ED-013', name: '百行征信查询',
-    cooperationOrg: '百行', supplier: '京东', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '百行', supplier: '京东', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-04-28T09:00:00.000Z', onlineTime: '2026-05-20T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 10, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-04-01T00:00:00.000Z', expireDate: '2027-03-31T00:00:00.000Z',
@@ -559,8 +569,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'BH_MULTI_QUERY', productCode: 'BH_MULTI_QUERY', code: 'ED-014', name: '多维征信查询',
-    cooperationOrg: '百行', supplier: '京东', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '百行', supplier: '京东', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-05-30T09:00:00.000Z', onlineTime: '2026-06-18T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 6, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-05-01T00:00:00.000Z', expireDate: '2027-04-30T00:00:00.000Z',
@@ -573,8 +583,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'XUEXIN_BATCH_STATUS', productCode: 'XUEXIN_BATCH_STATUS', code: 'ED-016', name: '在学状态批量核验',
-    cooperationOrg: '其他', supplier: '学信网', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '其他', supplier: '学信网', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-08-20T09:00:00.000Z', onlineTime: '2026-09-10T09:00:00.000Z', usageScene: '贷中监控',
     billingMode: 'per_call', unitPrice: 2, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-08-01T00:00:00.000Z', expireDate: '2027-07-31T00:00:00.000Z',
@@ -588,8 +598,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // 上数金科（SHGJ）：按 R09 直接登记为合作机构本体，与回溯落库「上海数据集团-工商司法信息回溯」对应
   {
     id: 'SHGJ_ENTERPRISE_JUDICIAL', productCode: 'SHGJ_ENTERPRISE_JUDICIAL', code: 'ED-021', name: '工商司法信息回溯',
-    cooperationOrg: '其他', supplier: '上数金科', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '其他', supplier: '上数金科', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-09-25T09:00:00.000Z', onlineTime: '2026-10-15T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 4, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-09-01T00:00:00.000Z', expireDate: '2027-08-31T00:00:00.000Z',
@@ -620,8 +630,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   // 不得拿钱塘自己冒充供应商（持牌方是合规通道，不是供数厂商，口径见 orgDictionaries 文件头）。
   {
     id: 'QT_CREDIT_RISK_SCORE', productCode: 'QT_CREDIT_RISK_SCORE', code: 'ED-022', name: '钱塘个人信用风险评分',
-    cooperationOrg: '钱塘', supplier: '其他', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '钱塘', supplier: '其他', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-10-08T09:00:00.000Z', onlineTime: '2026-10-28T09:00:00.000Z', usageScene: '贷前评分',
     billingMode: 'per_call', unitPrice: 7, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-10-01T00:00:00.000Z', expireDate: '2027-09-30T00:00:00.000Z',
@@ -632,8 +642,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'QT_FRAUD_BLACKLIST', productCode: 'QT_FRAUD_BLACKLIST', code: 'ED-023', name: '钱塘反欺诈黑名单核验',
-    cooperationOrg: '钱塘', supplier: '其他', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '钱塘', supplier: '其他', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-10-08T09:30:00.000Z', onlineTime: '2026-10-28T09:00:00.000Z', usageScene: '贷前反欺诈',
     billingMode: 'per_call', unitPrice: 5, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-10-01T00:00:00.000Z', expireDate: '2027-09-30T00:00:00.000Z',
@@ -644,8 +654,8 @@ const seedArchiveProducts: ArchiveProduct[] = [
   },
   {
     id: 'QT_ENTERPRISE_TAX_INVOICE', productCode: 'QT_ENTERPRISE_TAX_INVOICE', code: 'ED-024', name: '企业税务发票画像',
-    cooperationOrg: '钱塘', supplier: '其他', status: 'online',
-    interfaceStatus: 'online',
+    cooperationOrg: '钱塘', supplier: '其他', archiveStatus: 'online',
+    externalStatus: 'online',
     createdAt: '2026-10-15T09:00:00.000Z', onlineTime: '2026-11-05T09:00:00.000Z', usageScene: '贷前企业准入',
     billingMode: 'per_call', unitPrice: 12, billingCycle: 'month', currency: 'CNY',
     effectiveDate: '2026-10-20T00:00:00.000Z', expireDate: '2027-10-19T00:00:00.000Z',
@@ -741,6 +751,20 @@ function withDerivedFlags(p: ArchiveProduct): ArchiveProduct {
   }
 }
 
+/**
+ * 兼容旧 localStorage 副本：把拆分前的 status / interfaceStatus 迁移到
+ * archiveStatus / externalStatus，避免历史演示数据在拆分后丢失状态。
+ */
+function migrateLegacyStatuses(p: any): any {
+  if (!p || typeof p !== 'object') return p
+  const next = { ...p }
+  if (!next.archiveStatus && next.status) next.archiveStatus = next.status
+  if (!next.externalStatus && next.interfaceStatus) next.externalStatus = next.interfaceStatus
+  delete next.status
+  delete next.interfaceStatus
+  return next
+}
+
 export function loadArchiveProducts(): ArchiveProduct[] {
   const overlay = readOverlay()
   const keys = Object.keys(overlay)
@@ -748,10 +772,10 @@ export function loadArchiveProducts(): ArchiveProduct[] {
   const seedIds = new Set(seedArchiveProducts.map((p) => String(p.id)))
   const merged = seedArchiveProducts.map((seed) => {
     const patch = overlay[String(seed.id)]
-    return withDerivedFlags(patch ? ({ ...seed, ...patch } as ArchiveProduct) : { ...seed })
+    return withDerivedFlags(patch ? migrateLegacyStatuses({ ...seed, ...patch }) : { ...seed })
   })
-  const created = keys.filter((k) => !seedIds.has(k)).map((k) => withDerivedFlags(overlay[k] as ArchiveProduct))
-  return [...merged, ...created]
+  const created = keys.filter((k) => !seedIds.has(k)).map((k) => withDerivedFlags(migrateLegacyStatuses(overlay[k])))
+  return [...merged, ...created] as ArchiveProduct[]
 }
 
 /** 按业务主键取单个产品 */
@@ -788,14 +812,14 @@ function createdDefaults(
 /**
  * 唯一写入点：新建或按 id 覆盖更新
  * 编辑时仅合并传入字段，updatedAt/updatedBy 由本函数统一打点。
- * status 发生变化时自动追加 statusHistory 留痕，避免各处页面自己拼变更记录。
+ * archiveStatus 发生变化时自动追加 statusHistory 留痕，避免各处页面自己拼变更记录。
  * mappingConfigured 是派生只读位（owner 在映射模块），调用方传入的一律丢弃，避免回归双写。
  */
 export function upsertArchiveProduct(
   payload: Partial<ArchiveProduct> & { id: string },
   reason = '人工编辑档案'
 ): ArchiveProduct {
-  const input: Partial<ArchiveProduct> & { id: string } = { ...payload }
+  const input: Partial<ArchiveProduct> & { id: string } = migrateLegacyStatuses({ ...payload })
   // mappingConfigured 是 readonly 派生位，delete 作用于 { ...payload } 副本（runtime 无碍），
   // 这里仅在编译期把该键放宽为可写，避免 TS2704。
   delete (input as { mappingConfigured?: boolean }).mappingConfigured
@@ -806,8 +830,8 @@ export function upsertArchiveProduct(
   if (idx >= 0) {
     const prev = all[idx]
     const next: ArchiveProduct = { ...prev, ...input, updatedAt: stamp, updatedBy: 'admin' }
-    if (input.status && input.status !== prev.status) {
-      next.statusHistory = [...(prev.statusHistory || []), { from: prev.status, to: input.status, reason, at: stamp, by: 'admin' }]
+    if (input.archiveStatus && input.archiveStatus !== prev.archiveStatus) {
+      next.statusHistory = [...(prev.statusHistory || []), { from: prev.archiveStatus, to: input.archiveStatus, reason, at: stamp, by: 'admin' }]
     }
     // 只累加本次改过的字段，不写回全量
     overlay[String(prev.id)] = { ...overlay[String(prev.id)], ...input, updatedAt: stamp, updatedBy: 'admin' }
@@ -816,13 +840,15 @@ export function upsertArchiveProduct(
     return withDerivedFlags(next)
   }
   const seed = seedArchiveProducts.find((p) => String(p.id) === String(input.id))
-  const initStatus: ArchiveStatus = input.status || 'importing'
+  const initStatus: ArchiveStatus = input.archiveStatus || 'importing'
+  const initExternalStatus: ExternalStatus = input.externalStatus || 'importing'
   const created: ArchiveProduct = {
     ...(seed ?? ({} as ArchiveProduct)),
     ...input,
     ...createdDefaults(input, all.length + 1, stamp),
     id: input.id,
-    status: initStatus,
+    archiveStatus: initStatus,
+    externalStatus: initExternalStatus,
     updatedAt: stamp,
     updatedBy: 'admin',
     statusHistory: [{ to: initStatus, reason: '档案新建', at: stamp, by: 'admin' }],
@@ -846,7 +872,7 @@ export function resetArchiveProducts() {
  * @returns 若产品当前状态与齐备度矛盾，返回应切换的状态；否则返回 undefined
  */
 export function deriveTechProfileStatus(p: ArchiveProduct): ArchiveStatus | undefined {
-  if (p.status === 'pending_evaluation' || p.status === 'archived') return undefined
+  if (p.archiveStatus === 'pending_evaluation' || p.archiveStatus === 'archived') return undefined
   const hasInterface = hasInterfaceConfigured(p)
   const hasTable = hasTargetTable(p)
   const target: ArchiveStatus = hasInterface && hasTable
@@ -854,5 +880,5 @@ export function deriveTechProfileStatus(p: ArchiveProduct): ArchiveStatus | unde
     : hasInterface || hasTable
       ? 'pending_tech_profile'
       : 'importing'
-  return target === p.status ? undefined : target
+  return target === p.archiveStatus ? undefined : target
 }

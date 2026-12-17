@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { getEvaluationReports, getEvaluationReportDetail, createEvaluationReport, getRegisteredProducts, publishReport, archiveReport } from '@/modules/external-data/api/evaluation'
-import { saveArchiveProduct, transitionArchiveStatus, checkTechProfileComplete } from '@/modules/external-data/api/archiveProduct'
-import type { ArchiveProduct, ArchiveStatus } from '@/modules/external-data/mock/archiveProducts'
+import { saveArchiveProduct, transitionArchiveStatus, transitionExternalStatus, checkTechProfileComplete } from '@/modules/external-data/api/archiveProduct'
+import type { ArchiveProduct, ArchiveStatus, ExternalStatus } from '@/modules/external-data/mock/archiveProducts'
 import { buildOfflineApprovalSeed } from '@/modules/external-data/mock/offlineApproval'
 import {
   getTasks, getTaskDetail, createTask, updateTaskProgress,
@@ -319,7 +319,7 @@ export const useExternalDataStore = defineStore('externalData', {
     /**
      * 写入档案（新建与编辑的唯一入口）
      * 落库后立即回灌 store.products，避免页面各自维护副本导致状态漂移。
-     * 普通编辑不携带 status（R129 状态由业务事件写入），新建可携带初始状态。
+     * 普通编辑不携带两个状态字段，新建可携带初始状态。
      */
     async saveProduct(payload: Partial<ArchiveProduct> & { id: string }, reason?: string) {
       const saved = await saveArchiveProduct(payload, reason)
@@ -328,15 +328,22 @@ export const useExternalDataStore = defineStore('externalData', {
       else this.products.push(saved)
       return saved
     },
-    /** 状态流转（业务事件写入 + 自动留痕） */
+    /** 档案状态流转（业务事件写入 + 自动留痕） */
     async transitionProductStatus(id: string, to: ArchiveStatus, reason: string) {
       const saved = await transitionArchiveStatus(id, to, reason)
       const idx = this.products.findIndex((p) => String(p.id) === String(id))
       if (idx >= 0) this.products.splice(idx, 1, saved)
       return saved
     },
+    /** 外数状态流转（外数接入事件写入） */
+    async transitionExternalStatus(id: string, to: ExternalStatus, reason: string) {
+      const saved = await transitionExternalStatus(id, to, reason)
+      const idx = this.products.findIndex((p) => String(p.id) === String(id))
+      if (idx >= 0) this.products.splice(idx, 1, saved)
+      return saved
+    },
     /**
-     * 按技术档案齐备度校正状态（R123 / R129）
+     * 按技术档案齐备度校正档案状态（R123 / R129）
      * 供上游业务事件调用：落库映射保存后、接口/落库表配置变更后都走这一个入口，
      * 避免各页面自己拼「配齐了就置为已上线」这种重复规则。
      * @returns 发生流转时返回新产品，否则返回 undefined
@@ -345,7 +352,7 @@ export const useExternalDataStore = defineStore('externalData', {
       const p = this.productById(id)
       if (!p) return undefined
       const target = await checkTechProfileComplete(p)
-      if (!target || target === p.status) return undefined
+      if (!target || target === p.archiveStatus) return undefined
       return this.transitionProductStatus(id, target, reason)
     },
     /** 按业务主键取产品（详情/向导共用，避免各页面自己 find） */

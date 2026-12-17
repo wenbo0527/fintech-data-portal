@@ -16,10 +16,10 @@
 
     <a-card class="toolbar" :bordered="true" style="margin-top: 12px">
       <a-form :model="filters" layout="inline">
-        <a-form-item label="快速状态">
+        <a-form-item label="快速档案状态">
           <a-radio-group v-model="filters.statusQuick">
             <a-radio value="">全部</a-radio>
-            <a-radio v-for="s in statusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-radio>
+            <a-radio v-for="s in archiveStatusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-radio>
           </a-radio-group>
         </a-form-item>
         <a-form-item field="suppliers" label="供应商">
@@ -27,10 +27,14 @@
             <a-option v-for="s in supplierOptions" :key="s" :value="s">{{ s }}</a-option>
           </a-select>
         </a-form-item>
-        <a-form-item field="status" label="状态">
-          <!-- R04：状态下拉与快速状态共用同一份六状态枚举，改造前缺「待完善技术档案」 -->
-          <a-select v-model="filters.status" allow-clear placeholder="选择状态" style="width: 180px">
-            <a-option v-for="s in statusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-option>
+        <a-form-item field="archiveStatus" label="档案状态">
+          <a-select v-model="filters.archiveStatus" allow-clear placeholder="选择档案状态" style="width: 180px">
+            <a-option v-for="s in archiveStatusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item field="externalStatus" label="外数状态">
+          <a-select v-model="filters.externalStatus" allow-clear placeholder="选择外数状态" style="width: 160px">
+            <a-option v-for="s in externalStatusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-option>
           </a-select>
         </a-form-item>
         <a-form-item field="dataType" label="数源种类">
@@ -76,8 +80,11 @@
             <!-- R10：先签协议后引入的档案接口号为空，按文档口径显示「待补充」而非「—」 -->
             <template #cell="{ record }">{{ record.interfaceNo || '待补充' }}</template>
           </a-table-column>
-          <a-table-column title="状态" :width="120">
-            <template #cell="{ record }"><a-tag :color="statusColor(record.status)">{{ statusLabel(record.status) }}</a-tag></template>
+          <a-table-column title="外数状态" :width="120">
+            <template #cell="{ record }"><a-tag :color="externalStatusColor(record.externalStatus)">{{ externalStatusLabel(record.externalStatus) }}</a-tag></template>
+          </a-table-column>
+          <a-table-column title="档案状态" :width="150">
+            <template #cell="{ record }"><a-tag :color="archiveStatusColor(record.archiveStatus)">{{ archiveStatusLabel(record.archiveStatus) }}</a-tag></template>
           </a-table-column>
           <a-table-column title="接入时间" :width="180">
             <template #cell="{ record }">{{ formatDate(record.createdAt) }}</template>
@@ -340,7 +347,7 @@
       :mask-closable="false"
     >
       <div class="register-status-bar">
-        <span class="register-status-label">当前状态</span>
+        <span class="register-status-label">档案状态（按技术档案齐备度推导，不可手选）</span>
         <a-tag :color="derivedStatusMeta.color" class="register-status-tag">{{ derivedStatusMeta.label }}</a-tag>
         <span class="register-status-tip">{{ derivedStatusTip }}</span>
       </div>
@@ -370,6 +377,13 @@
               <a-form-item field="externalDataType" label="调用方式" required>
                 <a-select v-model="editForm.externalDataType" placeholder="请选择调用方式">
                   <a-option v-for="t in EXTERNAL_DATA_TYPES" :key="t" :value="t">{{ t }}</a-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="12">
+              <a-form-item field="externalStatus" label="外数状态">
+                <a-select v-model="editForm.externalStatus" placeholder="请选择外数状态">
+                  <a-option v-for="s in externalStatusOptions" :key="s.value" :value="s.value">{{ s.label }}</a-option>
                 </a-select>
               </a-form-item>
             </a-col>
@@ -588,9 +602,11 @@ import DateUtils from '@/utils/dateUtils'
 import { buildDataCommunityUrl } from '@/utils/appLinks'
 import { COOPERATION_ORG_OPTIONS, SUPPLIER_OPTIONS } from '../mock/orgDictionaries'
 import {
-  ARCHIVE_STATUS_META, ARCHIVE_STATUS_OPTIONS, EXTERNAL_DATA_TYPES,
+  ARCHIVE_STATUS_META, ARCHIVE_STATUS_OPTIONS,
+  EXTERNAL_STATUS_META, EXTERNAL_STATUS_OPTIONS,
+  EXTERNAL_DATA_TYPES,
   DATA_SOURCE_TYPES, dataSourceCategoriesOf,
-  type ArchiveStatus, type ExternalDataType, type InterfaceParam,
+  type ArchiveStatus, type ExternalStatus, type ExternalDataType, type InterfaceParam,
 } from '../mock/archiveProducts'
 import { getStdTableColumns } from '../mock/stdTableSchema'
 import { INTERFACE_PROFILES, getInterfaceProfile } from '../mock/interfaceProfiles'
@@ -623,9 +639,11 @@ const interfaceNoOptions = computed(() => {
   })
   return Array.from(map.entries()).map(([value, name]) => ({ value, label: name ? `${value} · ${name}` : value }))
 })
-/** 六状态选项：快速过滤条、状态下拉、详情页徽标共用同一份枚举 */
-const statusOptions = ARCHIVE_STATUS_OPTIONS.filter(o => o.value !== 'all').map(o => ({ value: o.value as string, label: o.label }))
-const filters = reactive<{ suppliers: string[]; status?: string; statusQuick?: string; dataType?: string; dataCategory?: string; keyword?: string }>({ suppliers: [], statusQuick: '' })
+/** 档案状态选项：快速过滤条、档案状态下拉共用同一份枚举 */
+const archiveStatusOptions = ARCHIVE_STATUS_OPTIONS.filter(o => o.value !== 'all').map(o => ({ value: o.value as string, label: o.label }))
+/** 外数状态选项：外数状态下拉共用 */
+const externalStatusOptions = EXTERNAL_STATUS_OPTIONS.filter(o => o.value !== 'all').map(o => ({ value: o.value as string, label: o.label }))
+const filters = reactive<{ suppliers: string[]; archiveStatus?: string; externalStatus?: string; statusQuick?: string; dataType?: string; dataCategory?: string; keyword?: string }>({ suppliers: [], statusQuick: '' })
 /** 数源种类切换后，原分类若不在新种类的级联候选中则清空，避免筛出空列表 */
 const onFilterDataTypeChange = (type: string | number | undefined) => {
   const t = String(type || '')
@@ -637,13 +655,12 @@ const pagination = reactive({ total: 0, pageSize: 20, current: 1, showTotal: tru
 
 /**
  * 过滤逻辑
- * 改造前在 computed 内部改写 filters.status（副作用），且 pagination.total 取未过滤总数，
- * 造成「点快速状态会把下拉一起改掉、分页条数与列表不一致」。
- * 现 computed 只做纯读取，快速状态与下拉状态作为两个独立条件参与过滤。
+ * 档案状态（快速状态 + 下拉）与外数状态作为独立条件参与过滤，互不覆盖。
  */
 const displayedList = computed(() => productsView.value.filter((p: any) => {
-  if (filters.statusQuick && p.status !== filters.statusQuick) return false
-  if (filters.status && p.status !== filters.status) return false
+  if (filters.statusQuick && p.archiveStatus !== filters.statusQuick) return false
+  if (filters.archiveStatus && p.archiveStatus !== filters.archiveStatus) return false
+  if (filters.externalStatus && p.externalStatus !== filters.externalStatus) return false
   if (filters.suppliers.length && !filters.suppliers.includes(p.supplier)) return false
   if (filters.dataType && p.dataType !== filters.dataType) return false
   if (filters.dataCategory && p.dataCategory !== filters.dataCategory) return false
@@ -657,8 +674,8 @@ const displayedList = computed(() => productsView.value.filter((p: any) => {
 /** 分页总数与过滤后的列表保持同一口径（R03/R07） */
 watch(displayedList, (list) => { pagination.total = list.length }, { immediate: true })
 const applyFilter = () => { pagination.current = 1 }
-/** 重置需同时清掉快速状态，否则“已重置”但列表仍被过滤 */
-const resetFilter = () => { filters.suppliers = []; filters.status = undefined; filters.statusQuick = ''; filters.dataType = undefined; filters.dataCategory = undefined; filters.keyword = undefined; pagination.current = 1 }
+/** 重置需同时清掉快速状态与两个状态下拉，否则“已重置”但列表仍被过滤 */
+const resetFilter = () => { filters.suppliers = []; filters.archiveStatus = undefined; filters.externalStatus = undefined; filters.statusQuick = ''; filters.dataType = undefined; filters.dataCategory = undefined; filters.keyword = undefined; pagination.current = 1 }
 const onPageChange = (page: number) => { pagination.current = page }
 const refreshProducts = async () => { loading.value = true; try { await store.fetchProducts() } catch { Message.error('刷新失败') } finally { loading.value = false } }
 
@@ -668,9 +685,9 @@ const refreshProducts = async () => { loading.value = true; try { await store.fe
 const exportList = () => {
   const rows = displayedList.value
   if (!rows.length) { Message.warning('当前没有可导出的档案'); return }
-  const header = ['产品名称', '档案编号', '接口编号', '合作机构', '供应商', '状态', '接入时间', '数源种类', '数源分类', '评估得分']
+  const header = ['产品名称', '档案编号', '接口编号', '合作机构', '供应商', '外数状态', '档案状态', '接入时间', '数源种类', '数源分类', '评估得分']
   const cell = (v: unknown) => { const s = v === undefined || v === null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
-  const csv = [header.join(','), ...rows.map((p: any) => [p.name, p.code, p.interfaceNo || '待补充', p.cooperationOrg, p.supplier, statusLabel(p.status), formatDate(p.createdAt), p.dataType || '', p.dataCategory || '', p.evaluationScore ?? ''].map(cell).join(','))].join('\n')
+  const csv = [header.join(','), ...rows.map((p: any) => [p.name, p.code, p.interfaceNo || '待补充', p.cooperationOrg, p.supplier, externalStatusLabel(p.externalStatus), archiveStatusLabel(p.archiveStatus), formatDate(p.createdAt), p.dataType || '', p.dataCategory || '', p.evaluationScore ?? ''].map(cell).join(','))].join('\n')
   const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = url
@@ -679,7 +696,7 @@ const exportList = () => {
   URL.revokeObjectURL(url)
   Message.success(`已导出 ${rows.length} 条档案`)
 }
-onMounted(async () => { await store.fetchProducts(); sessionStorage.setItem('archiveId', archiveId.value); const q = router.currentRoute.value.query as any; const status = q?.status; const supplier = q?.supplier; if (status) { filters.status = String(status); filters.statusQuick = String(status) } if (supplier) { filters.suppliers = [String(supplier)] } if (status || supplier) applyFilter() })
+onMounted(async () => { await store.fetchProducts(); sessionStorage.setItem('archiveId', archiveId.value); const q = router.currentRoute.value.query as any; const status = q?.status; const externalStatus = q?.externalStatus; const supplier = q?.supplier; if (status) { filters.archiveStatus = String(status); filters.statusQuick = String(status) } if (externalStatus) { filters.externalStatus = String(externalStatus) } if (supplier) { filters.suppliers = [String(supplier)] } if (status || externalStatus || supplier) applyFilter() })
 const editVisible = ref(false)
 /** 注册抽屉折叠面板：默认两项都收起 */
 const registerActiveKeys = ref<string[]>([])
@@ -691,7 +708,7 @@ const editingId = ref('')
 const editDrawerTitle = computed(() => ({ basic: '编辑基本信息', interface: '编辑接口信息', storage: '编辑数据存储与血缘' })[editMode.value])
 
 const editForm = reactive({ 
-  name: '', cooperationOrg: '', supplier: '', status: 'importing' as ArchiveStatus, apiUrl: '', requestMethod: 'POST', interfaceNo: '', externalDataType: '' as ExternalDataType | '',
+  name: '', cooperationOrg: '', supplier: '', archiveStatus: 'importing' as ArchiveStatus, externalStatus: 'importing' as ExternalStatus, apiUrl: '', requestMethod: 'POST', interfaceNo: '', externalDataType: '' as ExternalDataType | '',
   dataType: '', dataCategory: '',
   inputParams: [{ name: '', type: 'string', required: true, isElement: false }] as InterfaceParam[],
   outputParams: [{ name: '', type: 'string', description: '' }] as InterfaceParam[],
@@ -771,7 +788,7 @@ const viewDataLineage = (tableName?: string) => {
 }
 
 const openCreate = () => { 
-  editForm.name = ''; editForm.cooperationOrg = ''; editForm.supplier = ''; editForm.status = 'importing'; editForm.apiUrl = ''; editForm.requestMethod = 'POST'; editForm.interfaceNo = '';
+  editForm.name = ''; editForm.cooperationOrg = ''; editForm.supplier = ''; editForm.archiveStatus = 'importing'; editForm.externalStatus = 'importing'; editForm.apiUrl = ''; editForm.requestMethod = 'POST'; editForm.interfaceNo = '';
   editForm.externalDataType = ''; editForm.dataType = ''; editForm.dataCategory = '';
   editForm.inputParams = [{ name: '', type: 'string', required: true, isElement: false }];
   editForm.outputParams = [{ name: '', type: 'string', description: '' }];
@@ -789,6 +806,7 @@ const openEdit = (record: any, mode: EditMode) => {
   editForm.cooperationOrg = p.cooperationOrg || ''
   editForm.supplier = p.supplier || ''
   editForm.externalDataType = p.externalDataType || ''
+  editForm.externalStatus = p.externalStatus || 'importing'
   editForm.dataType = p.dataType || ''
   editForm.dataCategory = p.dataCategory || ''
   editForm.tags = Array.isArray(p.tags) ? [...p.tags] : []
@@ -848,7 +866,6 @@ const saveCreate = async () => {
       name: editForm.name.trim(),
       cooperationOrg: editForm.cooperationOrg,
       supplier: editForm.supplier,
-      status: 'importing' as ArchiveStatus,
       interfaceNo: editForm.interfaceNo.trim(),
       interfaceName: editForm.apiUrl.trim() || undefined,
       usageScene: editForm.usageScene.trim(),
@@ -889,6 +906,7 @@ const saveEdit = async () => {
   try {
     const id = editingId.value
     if (editMode.value === 'basic') {
+      const original = store.productById(id)
       await store.saveProduct({
         id,
         name: editForm.name.trim(),
@@ -901,6 +919,9 @@ const saveEdit = async () => {
         description: editForm.usageScene.trim(),
         tags: [...editForm.tags],
       }, '编辑基本信息')
+      if (original && original.externalStatus !== editForm.externalStatus) {
+        await store.transitionExternalStatus(id, editForm.externalStatus, '编辑基本信息时变更外数状态')
+      }
     } else if (editMode.value === 'interface') {
       const pick = (arr: InterfaceParam[]) => arr
         .map((x) => ({ name: String(x.name || '').trim(), type: x.type, required: x.required, description: x.description, isElement: x.isElement }))
@@ -937,10 +958,13 @@ const saveEdit = async () => {
 const formatDate = (d?: string | Date) => { try { return DateUtils.formatDateTime(d || '') } catch { return '—' } }
 const formatCurrency = (n?: number) => { try { if (n === undefined || n === null) return '—'; return Number(n).toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' }) } catch { return '—' } }
 const billingModeLabel = (m?: string) => m === 'per_call' ? '按次' : m === 'monthly' ? '按月' : m === 'tier' ? '阶梯' : '—'
-/** 展示名与标签色统一取自 ARCHIVE_STATUS_META，避免列表/详情各写一份漏分支 */
-const statusMeta = (s?: string) => ARCHIVE_STATUS_META[s as ArchiveStatus]
-const statusLabel = (s?: string) => statusMeta(s)?.label || s || '—'
-const statusColor = (s?: string) => statusMeta(s)?.color || 'gray'
+/** 展示名与标签色统一取自各状态字典，避免列表/详情各写一份漏分支 */
+const archiveStatusMeta = (s?: string) => ARCHIVE_STATUS_META[s as ArchiveStatus]
+const archiveStatusLabel = (s?: string) => archiveStatusMeta(s)?.label || s || '—'
+const archiveStatusColor = (s?: string) => archiveStatusMeta(s)?.color || 'gray'
+const externalStatusMeta = (s?: string) => EXTERNAL_STATUS_META[s as ExternalStatus]
+const externalStatusLabel = (s?: string) => externalStatusMeta(s)?.label || s || '—'
+const externalStatusColor = (s?: string) => externalStatusMeta(s)?.color || 'gray'
 
 
 </script>
